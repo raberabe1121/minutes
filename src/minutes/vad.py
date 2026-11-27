@@ -78,7 +78,7 @@ class Segmenter:
     def feed(self, pcm: np.ndarray, captured_at: float) -> list[Utterance]:
         """captured_at is the time of the first sample of pcm."""
         found = []
-        expected = None if self._buffer_time is None else self._buffer_time + len(self._buffer) / RATE
+        expected = self.data_end
         if expected is None or captured_at - expected > _GAP_SEC:
             found += self.flush()
             self._buffer_time = captured_at
@@ -88,6 +88,11 @@ class Segmenter:
             found += self._step(self._buffer_time, frame)
             self._buffer_time += FRAME / RATE
         return found
+
+    @property
+    def data_end(self) -> float | None:
+        """Capture time up to which audio has arrived."""
+        return None if self._buffer_time is None else self._buffer_time + len(self._buffer) / RATE
 
     def flush(self) -> list[Utterance]:
         found = self._take(len(self._frames)) if self._frames else []

@@ -103,3 +103,28 @@ async def test_abort_closes_files_without_waiting(parts):
     session.abort()
     assert session.state == "idle"
     assert rows(config) == []
+
+
+async def test_silent_source_closes_the_utterance_on_time(parts):
+    # WASAPI loopback delivers nothing during silence; an ended browser source too
+    session, events, config = parts
+    session.start()
+    session.feed("other", tone(1), T0)
+    session.tick(T0 + 1.5)                       # too soon: may only be a hiccup
+    assert session._pipeline.queue_length == 0
+    session.tick(T0 + 2.1)
+    assert session._pipeline.queue_length == 1
+    session.tick(T0 + 5)
+    session.feed("other", tone(2), T0 + 30)
+    await session.end()
+    assert [r["text"] for r in rows(config)] == ["1s", "2s"]
+    assert [e["started_at"] for e in events if e["type"] == "result"] == [T0, T0 + 30]
+
+
+async def test_tick_does_nothing_unless_running(parts):
+    session, events, _ = parts
+    session.tick(T0)
+    session.start()
+    session.pause()
+    session.tick(T0 + 100)
+    await session.end()

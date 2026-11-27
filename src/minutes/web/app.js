@@ -7,6 +7,12 @@ const BUTTON = { self: "mic", other: "tab" };
 const STATES = { idle: "停止中", running: "文字起こし中", paused: "一時停止中", draining: "残りを処理中" };
 
 const captures = {};   // channel -> { stream, context }
+const SELECT = { self: "self-source", other: "other-source" };
+const DEVICE = { self: "self-device", other: "other-device" };
+const FROM_BROWSER = { self: "browser", other: "tab" };
+const FROM_SERVER = { self: "server", other: "system" };
+const SOURCE_NAME = { server: "サーバー側のマイク", system: "システムの音声" };
+let chosen = false;    // the sources have been preselected once
 let socket = null;
 let state = "idle";
 
@@ -17,18 +23,59 @@ function show(id, text) {
 
 function update() {
   const open = socket !== null && socket.readyState === WebSocket.OPEN;
-  const anySource = Object.keys(captures).length > 0;
+  const source = (channel) => $(SELECT[channel]).value;
+  const anySource = Object.keys(CHANNEL).some((c) =>
+    source(c) === FROM_SERVER[c] || (source(c) === FROM_BROWSER[c] && captures[c]));
   $("start").disabled = !(open && state === "idle" && anySource);
   $("pause").disabled = !(open && (state === "running" || state === "paused"));
   $("pause").textContent = state === "paused" ? "再開" : "一時停止";
   $("end").disabled = $("pause").disabled;
   for (const channel of Object.keys(CHANNEL)) {
-    $(BUTTON[channel] + "-state").textContent = `${NAME[channel]}:${captures[channel] ? "取り込み中" : "未使用"}`;
+    const server = source(channel) === FROM_SERVER[channel];
+    $(BUTTON[channel]).hidden = source(channel) !== FROM_BROWSER[channel];
+    $(DEVICE[channel]).hidden = !server;
+    const use = server ? `${SOURCE_NAME[source(channel)]}(開始すると取り込みます)`
+      : captures[channel] ? "取り込み中" : "未使用";
+    $(BUTTON[channel] + "-state").textContent = `${NAME[channel]}:${use}`;
   }
+  $("tab-note").hidden = source("other") !== "tab";
+  $("system-note").hidden = source("other") !== "system";
 }
 
 function send(message) {
   if (socket && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
+}
+
+function selectSources() {
+  send({
+    type: "select_source", self: $("self-source").value, other: $("other-source").value,
+    self_device_id: $("self-device").value || null, other_device_id: $("other-device").value || null,
+  });
+}
+
+function showDevices(message) {
+  show("reason", message.reason);
+  for (const channel of Object.keys(CHANNEL)) {
+    const select = $(SELECT[channel]);
+    for (const option of select.options) {
+      if (option.value === FROM_SERVER[channel]) option.disabled = !message.supported;
+    }
+    if (!chosen) select.value = message["default_" + channel];
+    const list = $(DEVICE[channel]);
+    const previous = list.value;
+    const usual = message[channel].find((d) => d.default);
+    const options = [["", usual ? `既定(${usual.name})` : "既定の装置"],
+      ...message[channel].map((d) => [d.id, d.name])];
+    list.replaceChildren(...options.map(([value, text]) => {
+      const option = document.createElement("option");
+      option.value = value;
+      option.textContent = text;
+      return option;
+    }));
+    list.value = message[channel].some((d) => d.id === previous) ? previous : "";
+  }
+  chosen = true;
+  update();
 }
 
 function connect() {
@@ -58,7 +105,9 @@ function receive(message) {
   } else if (message.type === "warning" && message.code === "lagging") {
     show("lagging", message.active ? message.message : "");
   } else if (message.type === "devices") {
-    show("reason", message.reason);
+    showDevices(message);
+  } else if (message.type === "warning" && message.code === "source_lost") {
+    show("lost", message.message);
   } else if (message.type === "error") {
     show("error", message.message);
   }
@@ -166,7 +215,19 @@ async function useMic() {
 
 $("tab").onclick = useTab;
 $("mic").onclick = useMic;
-$("start").onclick = () => send({ type: "start" });
+$("start").onclick = () => {
+  show("lost", "");
+  selectSources();
+  send({ type: "start" });
+};
+for (const channel of Object.keys(CHANNEL)) {
+  $(SELECT[channel]).onchange = () => {
+    if ($(SELECT[channel]).value !== FROM_BROWSER[channel]) stopCapture(channel);
+    selectSources();
+    update();
+  };
+  $(DEVICE[channel]).onchange = selectSources;
+}
 $("pause").onclick = () => send({ type: state === "paused" ? "resume" : "pause" });
 $("end").onclick = () => send({ type: "end" });
 connect();

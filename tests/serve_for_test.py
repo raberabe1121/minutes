@@ -5,7 +5,12 @@ from pathlib import Path
 import numpy as np
 
 from minutes import server
+from minutes.capture.base import Unsupported
 from minutes.config import Config
+
+
+def no_capture():
+    return Unsupported("テストでは使わない")
 
 
 class Fake:
@@ -19,4 +24,4 @@ def loud():
 
 if __name__ == "__main__":
     config = Config(save_dir=Path(sys.argv[1]), port=int(sys.argv[2]))
-    server.run(server.create_app(config, Fake(), loud), config)
+    server.run(server.create_app(config, Fake(), loud, no_capture), config)

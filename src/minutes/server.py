@@ -8,6 +8,7 @@ from pathlib import Path
 import numpy as np
 from aiohttp import WSCloseCode, WSMsgType, web
 
+from minutes import capture
 from minutes.pipeline import Pipeline
 from minutes.session import CHANNELS, Session
 from minutes.vad import SileroSpeechProb
@@ -16,6 +17,9 @@ log = logging.getLogger(__name__)
 
 HOST = "127.0.0.1"  # not configurable: audio and text never leave this PC
 _NAMES = (HOST, "localhost")
+_TICK_SEC = 0.2
+_BROWSER = {"self": "browser", "other": "tab"}   # the source that sends over the WebSocket
+_SERVER = {"self": ("server", "mic"), "other": ("system", "loopback")}
 WEB = Path(__file__).with_name("web")
 _HEADERS = {"Content-Security-Policy": "default-src 'self'; img-src data:", "Cache-Control": "no-cache"}
 
@@ -36,6 +40,8 @@ class _Client:
         self.ws = ws
         self._queue = asyncio.Queue()
         self.sender = asyncio.create_task(self._send())
+        self.sources = {}      # channel -> "browser" | "server" | "tab" | "system" | "off"
+        self.device_ids = {}   # channel -> device id or None (default)
 
     def send(self, message: dict) -> None:
         self._queue.put_nowait(message)
@@ -55,8 +61,10 @@ class _Client:
 class _Meetings:
     """The single session and the client that owns the open meeting."""
 
-    def __init__(self, config, transcriber, speech_prob_factory):
+    def __init__(self, config, transcriber, speech_prob_factory, capture_factory):
         self.config = config
+        self.capture_factory = capture_factory
+        self.captures = []
         self.owner = None
         self.clients = set()
         self.tasks = set()
@@ -78,11 +86,73 @@ class _Meetings:
                         "message": "文字起こしが音声に追いついていません。音声は順番待ちになっています。"})
 
     def devices(self):
-        mine, theirs, reason = effective_sources(self.config, False)
-        return {"type": "devices", "supported": False, "reason": reason,
-                "default_self": mine, "default_other": theirs, "self": [], "other": []}
+        source = self.capture_factory()
+        supported, why = source.supported()
+        mine, theirs, reason = effective_sources(self.config, supported)
+        listed = {}
+        for channel, kind in (("self", "mic"), ("other", "loopback")):
+            try:
+                listed[channel] = [vars(d) for d in source.list_devices(kind)] if supported else []
+            except (OSError, LookupError):
+                log.exception("could not list devices")
+                listed[channel] = []
+        return {"type": "devices", "supported": supported,
+                "reason": f"{reason}({why})" if reason else None,
+                "default_self": mine, "default_other": theirs, **listed}
+
+    def new_client(self, ws):
+        client = _Client(ws)
+        supported = self.capture_factory().supported()[0]
+        mine, theirs, _ = effective_sources(self.config, supported)
+        client.sources = {"self": mine, "other": theirs}
+        return client
+
+    def start_captures(self) -> bool:
+        """Record on the server only while a meeting is open."""
+        loop = asyncio.get_running_loop()
+
+        def from_thread(callback, *args):
+            if not loop.is_closed():
+                loop.call_soon_threadsafe(callback, *args)
+
+        for channel, (wanted, kind) in _SERVER.items():
+            if self.owner.sources[channel] != wanted:
+                continue
+            source = self.capture_factory()
+            try:
+                source.start(
+                    kind, self.owner.device_ids.get(channel),
+                    lambda pcm, at, c=channel: from_thread(self.session.feed, c, pcm, at),
+                    lambda c=channel, s=source: from_thread(self._lost, c, s))
+            except (OSError, LookupError) as error:
+                log.exception("could not start capture")
+                self.owner.error("capture", f"音声を取り込めません: {error}")
+                self.stop_captures()
+                return False
+            self.captures.append(source)
+        return True
+
+    def stop_captures(self):
+        captures, self.captures = self.captures, []
+        for source in captures:
+            source.stop()
+
+    def _lost(self, channel, source):
+        if source in self.captures:
+            name = "自分" if channel == "self" else "相手"
+            self._to_owner({"type": "warning", "code": "source_lost", "active": True, "channel": channel,
+                            "message": f"{name}の装置から音声を取れなくなりました。装置を選び直してください。"})
+
+    async def tick(self):
+        while True:
+            await asyncio.sleep(_TICK_SEC)
+            try:
+                self.session.tick(time.time())
+            except Exception:
+                log.exception("tick failed")
 
     def end(self):
+        self.stop_captures()
         task = asyncio.create_task(self.session.end())
         self.tasks.add(task)
         task.add_done_callback(self.tasks.discard)
@@ -97,8 +167,7 @@ class _Meetings:
         if kind == "list_devices":
             client.send(self.devices())
         elif kind == "select_source":
-            if message.get("self") == "server" or message.get("other") == "system":
-                client.error("unsupported", "サーバー側の音声の取り込みは、この環境では使えません。")
+            self._select(client, message)
         elif kind == "start":
             self._start(client)
         elif kind in ("pause", "resume", "end"):
@@ -106,6 +175,18 @@ class _Meetings:
                 self.end() if kind == "end" else getattr(self.session, kind)()
         else:
             client.error("bad_message", f"不明な操作です: {kind}")
+
+    def _select(self, client, message):
+        mine, theirs = message.get("self"), message.get("other")
+        if mine not in ("browser", "server", "off") or theirs not in ("tab", "system", "off"):
+            return client.error("bad_message", "取り込み方の指定が違います。")
+        if (mine == "server" or theirs == "system") and not self.capture_factory().supported()[0]:
+            return client.error("unsupported", "サーバー側の音声の取り込みは、この環境では使えません。")
+        client.sources = {"self": mine, "other": theirs}
+        client.device_ids = {"self": message.get("self_device_id"), "other": message.get("other_device_id")}
+        if client is self.owner and self.session.state in ("running", "paused"):
+            self.stop_captures()
+            self.start_captures()
 
     def _start(self, client):
         if self.session.state != "idle":
@@ -115,14 +196,17 @@ class _Meetings:
             self.session.start()
         except OSError as error:
             log.exception("could not start")
-            client.error("save", f"保存先を作れません: {error}")
+            return client.error("save", f"保存先を作れません: {error}")
+        if not self.start_captures():
+            self.end()
 
     def audio(self, client, data):
         if len(data) < 1 or data[0] >= len(CHANNELS) or len(data) % 2 != 1:
             return client.error("bad_audio", "音声のデータの形式が違います。")
-        if client is self.owner:
+        channel = CHANNELS[data[0]]
+        if client is self.owner and client.sources[channel] == _BROWSER[channel]:
             pcm = np.frombuffer(data, dtype="<i2", offset=1)
-            self.session.feed(CHANNELS[data[0]], pcm, time.time() - len(pcm) / 16000)
+            self.session.feed(channel, pcm, time.time() - len(pcm) / 16000)
 
 
 MEETINGS = web.AppKey("meetings", _Meetings)
@@ -146,7 +230,7 @@ async def _websocket(request):
     meetings = request.app[MEETINGS]
     ws = web.WebSocketResponse()
     await ws.prepare(request)
-    client = _Client(ws)
+    client = meetings.new_client(ws)
     meetings.clients.add(client)
     client.send(meetings.devices())
     client.send(meetings.session.status())
@@ -173,8 +257,15 @@ async def _headers(request, response):
     response.headers.update(_HEADERS)
 
 
+async def _ticker(app):
+    task = asyncio.create_task(app[MEETINGS].tick())
+    yield
+    task.cancel()
+
+
 async def _shutdown(app):
     meetings = app[MEETINGS]
+    meetings.stop_captures()
     meetings.session.abort()  # close the files with what has been written so far
     for client in list(meetings.clients):
         await client.ws.close(code=WSCloseCode.GOING_AWAY)
@@ -184,13 +275,15 @@ async def _cleanup(app):
     app[MEETINGS].pipeline.close()
 
 
-def create_app(config, transcriber, speech_prob_factory=SileroSpeechProb) -> web.Application:
+def create_app(config, transcriber, speech_prob_factory=SileroSpeechProb,
+               capture_factory=capture.create) -> web.Application:
     app = web.Application(middlewares=[_local_only])
-    app[MEETINGS] = _Meetings(config, transcriber, speech_prob_factory)
+    app[MEETINGS] = _Meetings(config, transcriber, speech_prob_factory, capture_factory)
     app.router.add_get("/ws", _websocket)
     app.router.add_get("/", _index)
     app.router.add_static("/static/", WEB)
     app.on_response_prepare.append(_headers)
+    app.cleanup_ctx.append(_ticker)
     app.on_shutdown.append(_shutdown)
     app.on_cleanup.append(_cleanup)
     return app

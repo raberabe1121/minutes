@@ -14,7 +14,7 @@ import pytest
 from audio import silence, tone
 from minutes import server
 from minutes.config import Config
-from serve_for_test import Fake, loud
+from serve_for_test import Fake, loud, no_capture
 
 
 class Gated:
@@ -36,7 +36,7 @@ def transcriber():
 
 @pytest.fixture
 async def client(aiohttp_client, tmp_path, transcriber):
-    return await aiohttp_client(server.create_app(Config(save_dir=tmp_path), transcriber, loud))
+    return await aiohttp_client(server.create_app(Config(save_dir=tmp_path), transcriber, loud, no_capture))
 
 
 def origin(client):

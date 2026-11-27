@@ -5,6 +5,7 @@ from minutes.store import Store
 from minutes.vad import Segmenter, SileroSpeechProb
 
 CHANNELS = ("self", "other")
+_QUIET_SEC = 1.0  # shorter delivery gaps are treated as hiccups
 
 
 class Session:
@@ -29,6 +30,16 @@ class Session:
             return
         self._store.append_audio(channel, pcm)
         self._submit(self._segmenters[channel].feed(pcm, captured_at))
+
+    def tick(self, now: float) -> None:
+        """Close utterances of sources that stopped delivering (silent loopback, ended share)."""
+        if self.state != "running":
+            return
+        quiet = max(self._config.close_silence_sec, _QUIET_SEC)
+        for segmenter in self._segmenters.values():
+            end = segmenter.data_end
+            if end is not None and now - end >= quiet:
+                self._submit(segmenter.flush())
 
     def pause(self) -> None:
         if self.state == "running":

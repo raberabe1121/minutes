@@ -10,8 +10,26 @@
 <body>
   <header>
     <div class="row">
+      <label>相手の声
+        <select id="other-source">
+          <option value="system">システムの音声</option>
+          <option value="tab">ブラウザのタブ</option>
+          <option value="off">使わない</option>
+        </select>
+      </label>
+      <select id="other-device" aria-label="出力装置" hidden></select>
       <button id="tab">会議のタブを選ぶ</button>
       <span id="tab-state" class="state">相手:未使用</span>
+    </div>
+    <div class="row">
+      <label>自分の声
+        <select id="self-source">
+          <option value="browser">ブラウザのマイク</option>
+          <option value="server">サーバー側のマイク</option>
+          <option value="off">使わない</option>
+        </select>
+      </label>
+      <select id="self-device" aria-label="マイク" hidden></select>
       <button id="mic">マイクを使う</button>
       <span id="mic-state" class="state">自分:未使用</span>
     </div>
@@ -21,7 +39,10 @@
       <button id="end" disabled>終了</button>
       <span id="status" class="state">接続しています…</span>
     </div>
-    <p class="note">相手の声がマイクに入らないよう、ヘッドホンを使ってください。タブを選ぶときは「タブの音声も共有する」を入れてください。</p>
+    <p class="note">相手の声がマイクに入らないよう、ヘッドホンを使ってください。サーバー側のマイクはエコーを消しません。</p>
+    <p id="tab-note" class="note">タブを選ぶときは「タブの音声も共有する」を入れてください。</p>
+    <p id="system-note" class="note" hidden>システムの音声には、通知音や別のアプリの音も入ります。</p>
+    <p class="note">システムの音声は Windows で直接動かしたときに使えます(WSL では使えません)。</p>
     <p id="reason" class="note" hidden></p>
     <p id="lagging" class="warning" hidden></p>
     <p id="lost" class="warning" hidden></p>

@@ -75,6 +75,8 @@ propcache==0.5.4
     #   yarl
 protobuf==7.36.2
     # via onnxruntime
+pyaudiowpatch==0.2.12.9 ; sys_platform == 'win32'
+    # via -r requirements.in
 pyyaml==6.0.4
     # via
     #   ctranslate2
