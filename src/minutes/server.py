@@ -297,7 +297,8 @@ def serve(config, has_cuda: bool) -> None:
     from minutes.transcribe import Transcriber
 
     transcriber = Transcriber(config, has_cuda)
-    log.info("%s / %s / %s", transcriber.device, transcriber.model, transcriber.compute_type)
+    log.info("%s / %s / %s / CPU スレッド %d", transcriber.device, transcriber.model,
+             transcriber.compute_type, config.cpu_threads)
     app = create_app(config, transcriber)
     log.info("ブラウザで http://%s:%d を開いてください(終了は Ctrl+C)", HOST, config.port)
     run(app, config)

@@ -136,3 +136,15 @@ def test_fetch_model_writes_plain_folder(tmp_path, monkeypatch):
     assert cli.main(["fetch-model", "--model", "medium", "--out", str(tmp_path)]) == 0
     assert calls == [("medium", tmp_path / "medium")]
     assert "HF_HUB_OFFLINE" not in os.environ
+
+
+@pytest.mark.parametrize("cores, expected", [(16, 8), (1, 1), (None, 1), (7, 3)])
+def test_cpu_threads_default_is_half_the_cores(monkeypatch, cores, expected):
+    monkeypatch.setattr(cfg.os, "cpu_count", lambda: cores)
+    assert cfg.load_config(None).cpu_threads == expected
+
+
+def test_cpu_threads_override(tmp_path):
+    assert cfg.load_config(write(tmp_path, "cpu_threads = 3\n")).cpu_threads == 3
+    with pytest.raises(ValueError):
+        cfg.load_config(write(tmp_path, "cpu_threads = 0\n"))

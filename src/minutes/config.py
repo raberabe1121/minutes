@@ -25,6 +25,8 @@ class Config:
     device: str = "auto"
     model: str | None = None
     compute_type: str | None = None
+    # half the cores, so that Teams keeps running smoothly next to transcription
+    cpu_threads: int = field(default_factory=lambda: max(1, (os.cpu_count() or 2) // 2))
     model_dir: Path = field(default_factory=lambda: Path.home() / "minutes-models")
     model_path: Path | None = None
     save_dir: Path = field(default_factory=lambda: Path.home() / "minutes-data")
@@ -53,6 +55,9 @@ def load_config(path: Path | str | None) -> Config:
             raise ValueError(f"{key} must be one of {', '.join(_CHOICES[key])}: {value!r}")
         if key in ("model_dir", "model_path", "save_dir"):
             values[key] = Path(value).expanduser()
+    threads = values.get("cpu_threads", 1)
+    if not isinstance(threads, int) or threads < 1:
+        raise ValueError(f"cpu_threads must be 1 or more: {threads!r}")
     return Config(**values)
 
 

@@ -44,3 +44,13 @@ def test_noise_gives_no_text(real, level):
 @pytest.mark.model
 def test_synthetic_speech_is_recognized(real):
     assert "天気" in real.transcribe(fixture_wav("short.wav"))
+
+
+def test_cpu_threads_reach_the_model(tmp_path, monkeypatch):
+    import faster_whisper
+
+    seen = {}
+    monkeypatch.setattr(faster_whisper, "WhisperModel", lambda path, **kwargs: seen.update(kwargs))
+    monkeypatch.setattr(cfg, "find_model", lambda config, model: tmp_path)
+    Transcriber(cfg.Config(cpu_threads=3), False)
+    assert seen["cpu_threads"] == 3

@@ -20,7 +20,8 @@ class Transcriber:
             raise FileNotFoundError(f"model not found: {self.model}")
         self._language = config.language
         self._whisper = WhisperModel(str(folder), device=self.device,
-                                     compute_type=self.compute_type, local_files_only=True)
+                                     compute_type=self.compute_type,
+                                     cpu_threads=config.cpu_threads, local_files_only=True)
 
     def transcribe(self, pcm: np.ndarray) -> str:
         segments, _ = self._whisper.transcribe(
