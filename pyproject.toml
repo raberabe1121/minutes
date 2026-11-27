@@ -13,6 +13,7 @@ where = ["src"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_default_fixture_loop_scope = "function"
+asyncio_mode = "auto"
 markers = [
     "model: needs a real model on disk",
     "windows: needs a real Windows machine",
