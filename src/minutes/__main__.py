@@ -23,8 +23,10 @@ def _serve(config: cfg.Config) -> int:
               f"ネットにつながる状態で `minutes fetch-model --model {model} --out {folder.parent}` を実行するか、\n"
               f"別の PC で取得した {model} のフォルダをそこに置いてください。", file=sys.stderr)
         return 2
-    print("サーバーはまだ実装していません。", file=sys.stderr)
-    return 1
+    from minutes import server
+
+    server.serve(config, has_cuda)
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:
