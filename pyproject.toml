@@ -12,8 +12,12 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+asyncio_default_fixture_loop_scope = "function"
 markers = [
     "model: needs a real model on disk",
     "windows: needs a real Windows machine",
     "manual: needs a person to check",
 ]
+
+[project.scripts]
+minutes = "minutes.__main__:main"
