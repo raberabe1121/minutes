@@ -3,6 +3,7 @@ import asyncio
 import json
 import logging
 import time
+from pathlib import Path
 
 import numpy as np
 from aiohttp import WSCloseCode, WSMsgType, web
@@ -15,6 +16,8 @@ log = logging.getLogger(__name__)
 
 HOST = "127.0.0.1"  # not configurable: audio and text never leave this PC
 _NAMES = (HOST, "localhost")
+WEB = Path(__file__).with_name("web")
+_HEADERS = {"Content-Security-Policy": "default-src 'self'; img-src data:", "Cache-Control": "no-cache"}
 
 
 def effective_sources(config, capture_supported: bool) -> tuple[str, str, str | None]:
@@ -162,6 +165,14 @@ async def _websocket(request):
     return ws
 
 
+async def _index(request):
+    return web.FileResponse(WEB / "index.html")
+
+
+async def _headers(request, response):
+    response.headers.update(_HEADERS)
+
+
 async def _shutdown(app):
     meetings = app[MEETINGS]
     meetings.session.abort()  # close the files with what has been written so far
@@ -177,6 +188,9 @@ def create_app(config, transcriber, speech_prob_factory=SileroSpeechProb) -> web
     app = web.Application(middlewares=[_local_only])
     app[MEETINGS] = _Meetings(config, transcriber, speech_prob_factory)
     app.router.add_get("/ws", _websocket)
+    app.router.add_get("/", _index)
+    app.router.add_static("/static/", WEB)
+    app.on_response_prepare.append(_headers)
     app.on_shutdown.append(_shutdown)
     app.on_cleanup.append(_cleanup)
     return app
