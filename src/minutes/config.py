@@ -27,6 +27,8 @@ class Config:
     compute_type: str | None = None
     # half the cores, so that Teams keeps running smoothly next to transcription
     cpu_threads: int = field(default_factory=lambda: max(1, (os.cpu_count() or 2) // 2))
+    beam_size: int = 5               # 1 is faster and can be less accurate
+    chunk_length: int | None = None  # seconds (30 at most); None uses the model's own
     model_dir: Path = field(default_factory=lambda: Path.home() / "minutes-models")
     model_path: Path | None = None
     save_dir: Path = field(default_factory=lambda: Path.home() / "minutes-data")
@@ -58,6 +60,12 @@ def load_config(path: Path | str | None) -> Config:
     threads = values.get("cpu_threads", 1)
     if not isinstance(threads, int) or threads < 1:
         raise ValueError(f"cpu_threads must be 1 or more: {threads!r}")
+    beam = values.get("beam_size", 1)
+    if not isinstance(beam, int) or beam < 1:
+        raise ValueError(f"beam_size must be 1 or more: {beam!r}")
+    chunk = values.get("chunk_length", 30)
+    if not isinstance(chunk, int) or not 1 <= chunk <= 30:
+        raise ValueError(f"chunk_length must be from 1 to 30: {chunk!r}")
     return Config(**values)
 
 

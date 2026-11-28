@@ -28,6 +28,8 @@ class Combo:
     compute_type: str
     device: str
     threads: int
+    beam_size: int = 5
+    chunk_length: int | None = None
 
 
 @dataclass
@@ -44,6 +46,8 @@ class BenchRow:
     cer: float | None = None
     utterances: int = 0
     error: str | None = None
+    beam_size: int = 5
+    chunk_length: int | None = None
 
     @property
     def ratio(self) -> float | None:
@@ -52,13 +56,15 @@ class BenchRow:
         return self.process_sec / self.audio_sec
 
 
-def make_combos(models, device: str, threads, config: cfg.Config) -> list[Combo]:
+def make_combos(models, device: str, threads, config: cfg.Config, beams=None) -> list[Combo]:
     """models are "name" or "name:compute_type"."""
     combos = []
     for item in models or DEFAULT_MODELS:
         name, _, compute_type = item.partition(":")
         compute_type = compute_type or ("float16" if device == "cuda" else "int8")
-        combos += [Combo(name, compute_type, device, n) for n in threads or [config.cpu_threads]]
+        combos += [Combo(name, compute_type, device, n, beam, config.chunk_length)
+                   for n in threads or [config.cpu_threads]
+                   for beam in beams or [config.beam_size]]
     return combos
 
 
@@ -169,7 +175,8 @@ def measure(audio_path, combo: Combo, reference: str | None, config: cfg.Config,
         from minutes.vad import SileroSpeechProb as speech_prob
     # model_path is dropped: it would make every candidate load the same folder
     config = replace(config, model=combo.model, compute_type=combo.compute_type,
-                     device=combo.device, cpu_threads=combo.threads, model_path=None)
+                     device=combo.device, cpu_threads=combo.threads, model_path=None,
+                     beam_size=combo.beam_size, chunk_length=combo.chunk_length)
     row = BenchRow(**asdict(combo))
     pcm = _load_audio(audio_path)
     pieces = _utterances(pcm, config, speech_prob)
@@ -220,7 +227,9 @@ def format_table(rows) -> str:
 
     lines = []
     for row in rows:
-        lines.append(f"{row.model} / {row.compute_type} / {row.device} / スレッド {row.threads}")
+        chunk = "" if row.chunk_length is None else f" / chunk_length {row.chunk_length}"
+        lines.append(f"{row.model} / {row.compute_type} / {row.device} / スレッド {row.threads}"
+                     f" / beam {row.beam_size}{chunk}")
         if row.error:
             lines.append(f"  エラー: {row.error}")
             continue

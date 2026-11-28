@@ -19,6 +19,7 @@ class Transcriber:
         if folder is None:
             raise FileNotFoundError(f"model not found: {self.model}")
         self._language = config.language
+        self._beam_size, self._chunk_length = config.beam_size, config.chunk_length
         self._whisper = WhisperModel(str(folder), device=self.device,
                                      compute_type=self.compute_type,
                                      cpu_threads=config.cpu_threads, local_files_only=True)
@@ -27,6 +28,7 @@ class Transcriber:
         segments, _ = self._whisper.transcribe(
             pcm.astype(np.float32) / 32768, language=self._language,
             condition_on_previous_text=False,
+            beam_size=self._beam_size, chunk_length=self._chunk_length,
             # no_speech_prob stays near 0 on pure noise with large-v3-turbo, which then invents
             # a stock sentence. Cutting non-speech first is what keeps that out of the record.
             vad_filter=True)

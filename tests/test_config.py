@@ -148,3 +148,13 @@ def test_cpu_threads_override(tmp_path):
     assert cfg.load_config(write(tmp_path, "cpu_threads = 3\n")).cpu_threads == 3
     with pytest.raises(ValueError):
         cfg.load_config(write(tmp_path, "cpu_threads = 0\n"))
+
+
+def test_beam_size_and_chunk_length(tmp_path):
+    config = cfg.load_config(None)
+    assert (config.beam_size, config.chunk_length) == (5, None)  # faster-whisper's own defaults
+    config = cfg.load_config(write(tmp_path, "beam_size = 1\nchunk_length = 15\n"))
+    assert (config.beam_size, config.chunk_length) == (1, 15)
+    for text in ("beam_size = 0\n", "beam_size = 1.5\n", "chunk_length = 0\n", "chunk_length = 31\n"):
+        with pytest.raises(ValueError):
+            cfg.load_config(write(tmp_path, text))

@@ -2,6 +2,7 @@
 import argparse
 import logging
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 from minutes import config as cfg
@@ -38,7 +39,9 @@ def _bench(config: cfg.Config, args) -> int:
         device = "cuda" if device == "cuda" or has_cuda else "cpu"
     # utf-8-sig: Notepad on Windows may add a byte order mark
     reference = args.reference.read_text("utf-8-sig") if args.reference else None
-    combos = bench.make_combos(args.model, device, args.threads, config)
+    if args.chunk_length:
+        config = replace(config, chunk_length=args.chunk_length)
+    combos = bench.make_combos(args.model, device, args.threads, config, args.beam)
     rows = bench.run_bench(args.audio, combos, reference, config)
     print(bench.format_table(rows))
     return 1 if all(row.error for row in rows) else 0
@@ -57,6 +60,8 @@ def main(argv: list[str] | None = None) -> int:
                        help="何度でも指定できる。省くと候補のすべて")
     bench.add_argument("--device", choices=("cpu", "cuda"))
     bench.add_argument("--threads", action="append", type=int, help="何度でも指定できる")
+    bench.add_argument("--beam", action="append", type=int, help="探索の幅。何度でも指定できる")
+    bench.add_argument("--chunk-length", type=int, choices=range(1, 31), metavar="秒")
     bench.add_argument("--reference", type=Path, help="正解の文のファイル。指定すると誤り率を出す")
     for command in (serve, fetch, bench):
         command.add_argument("--config", type=Path)

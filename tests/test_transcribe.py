@@ -54,3 +54,23 @@ def test_cpu_threads_reach_the_model(tmp_path, monkeypatch):
     monkeypatch.setattr(cfg, "find_model", lambda config, model: tmp_path)
     Transcriber(cfg.Config(cpu_threads=3), False)
     assert seen["cpu_threads"] == 3
+
+
+def test_beam_size_and_chunk_length_reach_transcribe(tmp_path, monkeypatch):
+    import faster_whisper
+
+    seen = []
+
+    class Model:
+        def __init__(self, path, **kwargs):
+            pass
+
+        def transcribe(self, audio, **kwargs):
+            seen.append(kwargs)
+            return [], None
+
+    monkeypatch.setattr(faster_whisper, "WhisperModel", Model)
+    monkeypatch.setattr(cfg, "find_model", lambda config, model: tmp_path)
+    for config in (cfg.Config(), cfg.Config(beam_size=1, chunk_length=15)):
+        Transcriber(config, False).transcribe(np.zeros(RATE, dtype=np.int16))
+    assert [(k["beam_size"], k["chunk_length"]) for k in seen] == [(5, None), (1, 15)]

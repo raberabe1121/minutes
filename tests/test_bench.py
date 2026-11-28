@@ -190,3 +190,34 @@ def test_settings_reach_the_measuring_process(tmp_path, monkeypatch):
     [got] = seen
     assert (got.max_utterance_sec, got.close_silence_sec, got.language, got.model_dir) == (
         7.0, 0.9, "en", tmp_path)
+
+
+def test_every_beam_size_is_combined():
+    combos = bench.make_combos(["small"], "cpu", [2, 4], cfg.Config(), beams=[1, 5])
+    assert [(c.threads, c.beam_size) for c in combos] == [(2, 1), (2, 5), (4, 1), (4, 5)]
+    [combo] = bench.make_combos(["small"], "cpu", [1], cfg.Config(beam_size=2, chunk_length=15))
+    assert (combo.beam_size, combo.chunk_length) == (2, 15)
+
+
+def test_beam_size_and_chunk_length_are_measured_and_shown(tmp_path):
+    FakeTranscriber.configs = []
+    combo = bench.Combo("small", "int8", "cpu", 1, beam_size=1, chunk_length=15)
+    row = bench.measure(two_utterances(tmp_path), combo, None, cfg.Config(), FakeTranscriber, loud)
+    [used] = FakeTranscriber.configs
+    assert (used.beam_size, used.chunk_length) == (1, 15)
+    table = bench.format_table([row])
+    assert "beam 1" in table and "chunk_length 15" in table
+
+
+def test_bench_command_takes_beam_and_chunk_length(tmp_path, monkeypatch):
+    seen = {}
+
+    def fake(audio, combos, reference, config):
+        seen["combos"] = combos
+        return [bench.BenchRow(c.model, c.compute_type, c.device, c.threads) for c in combos]
+
+    monkeypatch.setattr(bench, "run_bench", fake)
+    monkeypatch.setattr(__main__, "apply_offline_env", lambda offline=True: None)
+    __main__.main(["bench", "a.wav", "--model", "small", "--device", "cpu", "--threads", "1",
+                   "--beam", "1", "--beam", "5", "--chunk-length", "15"])
+    assert [(c.beam_size, c.chunk_length) for c in seen["combos"]] == [(1, 15), (5, 15)]
