@@ -31,6 +31,7 @@ WSL 側は `127.0.0.1:8765` だけで待ち受け、Windows の PowerShell か�
 
 - `scripts/make_test_audio.ps1`(Microsoft Haruka)をユーザーが実行して `tests/fixtures/` に 4 つ作った
 - この PC はスクリプトの実行が無効なので、`powershell.exe -ExecutionPolicy Bypass -File ...` のような指定が要る
+- 実行ポリシーの回避はユーザー自身が実行する。エージェントは回避しない
 - 合成音声の利用条件は確認していないため、`*.wav` はコミットしない
 
 ## C. 合成音声での遅れ(実際のサーバーに実時間の速さで送信)
