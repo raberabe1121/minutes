@@ -17,4 +17,6 @@ def create():
         return WindowsCapture()
     if "microsoft" in platform.release().lower():
         return Unsupported("WSL からは Windows の音を取れません。システムの音声は Windows で直接動かしたときに使えます。")
-    return Unsupported("Linux のシステム音声はまだ対応していません。")
+    from minutes.capture.linux import LinuxCapture
+
+    return LinuxCapture()  # says itself why it cannot be used, if it cannot
