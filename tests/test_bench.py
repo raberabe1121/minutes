@@ -157,3 +157,36 @@ def test_other_rates_and_channels_are_converted(tmp_path):
         w.writeframes(np.full((48000 * 2, 2), 1000, dtype=np.int16).tobytes())
     pcm = bench._load_audio(path)
     assert pcm.dtype == np.int16 and abs(len(pcm) - 2 * RATE) < 200
+
+
+def test_settings_reach_the_measuring_process(tmp_path, monkeypatch):
+    import io
+    import subprocess
+
+    from minutes import offline
+
+    config = cfg.Config(model_dir=tmp_path, max_utterance_sec=7.0, close_silence_sec=0.9, language="en")
+    (tmp_path / "small").mkdir()
+    for name in ("config.json", "model.bin", "tokenizer.json"):
+        (tmp_path / "small" / name).write_bytes(b"")
+    seen = []
+
+    def in_process(command, input, **kwargs):
+        out = io.StringIO()
+        with monkeypatch.context() as patch:
+            patch.setattr("sys.stdin", io.StringIO(input))
+            patch.setattr("sys.stdout", out)
+            bench._worker()
+        return subprocess.CompletedProcess(command, 0, out.getvalue(), "")
+
+    def fake_measure(audio, combo, reference, config):
+        seen.append(config)
+        return bench.BenchRow("small", "int8", "cpu", 1)
+
+    monkeypatch.setattr(offline, "apply_offline_env", lambda: None)
+    monkeypatch.setattr(bench, "measure", fake_measure)
+    monkeypatch.setattr(bench.subprocess, "run", in_process)
+    bench.run_bench("a.wav", [bench.Combo("small", "int8", "cpu", 1)], None, config)
+    [got] = seen
+    assert (got.max_utterance_sec, got.close_silence_sec, got.language, got.model_dir) == (
+        7.0, 0.9, "en", tmp_path)

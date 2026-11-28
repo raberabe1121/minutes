@@ -200,8 +200,9 @@ def run_bench(audio_path, combos, reference: str | None = None,
             rows.append(BenchRow(**asdict(combo), error=(
                 f"モデルがありません。`minutes fetch-model --model {combo.model}` で取得してください")))
             continue
+        settings = {k: str(v) if isinstance(v, Path) else v for k, v in asdict(config).items()}
         request = {"audio": str(audio_path), "combo": asdict(combo), "reference": reference,
-                   "model_dir": str(config.model_dir), "language": config.language}
+                   "settings": settings}
         done = subprocess.run([sys.executable, "-m", "minutes.bench"], input=json.dumps(request),
                               capture_output=True, encoding="utf-8", errors="replace")
         try:
@@ -243,7 +244,11 @@ def _worker() -> None:
     apply_offline_env()
     request = json.loads(sys.stdin.read())
     combo = Combo(**request["combo"])
-    config = cfg.Config(model_dir=Path(request["model_dir"]), language=request["language"])
+    settings = request["settings"]
+    for key in ("model_dir", "model_path", "save_dir"):
+        if settings[key] is not None:
+            settings[key] = Path(settings[key])
+    config = cfg.Config(**settings)
     if combo.device == "cuda":
         cfg.probe_cuda()  # loads the CUDA libraries into this process
     try:
