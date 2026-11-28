@@ -5,7 +5,7 @@
 - 音声と文字は PC の外に送りません。通信するのは、インストールとモデルの取得(`fetch-model`)のときだけです
 - サーバーは `127.0.0.1` だけで待ち受けます。外から接続できるようにする設定はありません
 - 音声そのものは、既定では保存しません
-- 依存ライブラリのテレメトリは止めています。特に ONNX Runtime は、何もしないと起動時に端末とプロセスの情報を Microsoft に送るため、`minutes` が読み込み前に `ORT_DISABLE_TELEMETRY=1` を設定します
+- 依存ライブラリのテレメトリは止めています。特に ONNX Runtime は、何もしないと起動時に端末とプロセスの情報を Microsoft に送るため、`minutes` が読み込み前に `ORT_DISABLE_TELEMETRY=1` を設定します。**送信が止まることを確認したのは WSL だけで、Windows では未確認です**(下の「Windows で通信を確かめる」)
 
 仕様は [docs/spec-minutes.md](docs/spec-minutes.md) にあります。
 
@@ -37,6 +37,13 @@ uv pip install --no-deps -e .
 ```
 
 Chrome で <http://127.0.0.1:8765> を開きます。モデルは `%USERPROFILE%\minutes-models\`、記録は `%USERPROFILE%\minutes-data\` に置きます。
+
+### Windows で通信を確かめる(未実施)
+
+Python が動くようになったら、業務の音声を流す前に確かめます。
+
+1. 起動して、業務以外の音声で文字起こしをする。その間、別の PowerShell で `netstat -ano | findstr <サーバーのプロセス番号>` を何度か実行し、`127.0.0.1` 以外の接続先がないことを確認する
+2. 終了後、`%USERPROFILE%` と `%LOCALAPPDATA%` の下に、`onnxruntime.db` を含む `.onnxruntime` フォルダが新しくできていないかを確認する
 
 ## 使い方
 
