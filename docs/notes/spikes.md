@@ -48,3 +48,27 @@ WSL 側は `127.0.0.1:8765` だけで待ち受け、Windows の PowerShell か�
 - CPU でも行列は積み上がらず、遅れの警告は出なかった。ただし推論は 1 回約 1.5 秒かかるので、遅いノート PC や Teams と同時の場合は未確認
 - 認識:GPU はほぼ正確(「外」が「害」になる程度の誤り)。CPU の small は誤りが増える(「お茶」→「到着」、「洗濯物」→「選択もの」)
 - 2 文の音声は 2 件に分かれ、末尾の無音に存在しない文は出なかった
+
+## D. Windows で直接動かす:Smart App Control に止められた(2026-11-28、自宅 PC)
+
+- 手順:`uv python install 3.12` → `uv venv` → `uv pip install -r requirements.txt -r requirements-dev.txt`
+- `.venv\Scripts\python.exe` が「アプリケーション制御ポリシーによってこのファイルがブロックされました」(os error 4551)で起動できない。CodeIntegrity のイベント 3077 / 3033
+- Smart App Control は On。この `python.exe` と、uv が入れた本体の `python.exe` は署名なし。`uv.exe` は署名あり
+- 回避は試していない。依存のインストール、テスト、CPU の動作確認は**未実施**
+- 業務用ノートでも同じことが起きうる。ノートの Smart App Control とアプリの制御の状態は未確認
+
+## E. CPU のベンチマーク(2026-11-28、自宅 PC の WSL、16 論理コア)
+
+`minutes bench tests/fixtures/bench60.wav --reference tests/fixtures/bench60.txt --device cpu --threads 8 --threads 4`
+(合成音声 60 秒、発話 14 件、すべて int8。会議中と同じように発話ごとに文字にする)
+
+| モデル | 処理÷音声(8 / 4 スレッド) | メモリの最大 | 文字の誤り率 |
+|---|---|---|---|
+| small | 0.28 / 0.32 | 642 MB | 6.4% |
+| medium | 0.77 / 0.88 | 1613 MB | 4.7% |
+| large-v3-turbo | 1.12 / 1.32 | 1682 MB | 2.6% |
+| kotoba-whisper v2.0 | 1.11 / 1.32 | 1575 MB | 4.3% |
+
+- 1 を超えるモデルは、話し続けると遅れが積み上がる
+- 誤り率は合成音声 1 種類でのもの。漢字とかなの表記の違いも誤りに数える。人の声での順位は未確認
+- ノート PC と、Teams を動かしながらの値は未確認。既定のモデルは変えていない

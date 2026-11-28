@@ -1,4 +1,4 @@
-"""Commands: serve, fetch-model."""
+"""Commands: serve, fetch-model, bench."""
 import argparse
 import logging
 import sys
@@ -29,6 +29,21 @@ def _serve(config: cfg.Config) -> int:
     return 0
 
 
+def _bench(config: cfg.Config, args) -> int:
+    from minutes import bench
+
+    device = args.device or config.device
+    if device != "cpu":
+        has_cuda = cfg.probe_cuda()
+        device = "cuda" if device == "cuda" or has_cuda else "cpu"
+    # utf-8-sig: Notepad on Windows may add a byte order mark
+    reference = args.reference.read_text("utf-8-sig") if args.reference else None
+    combos = bench.make_combos(args.model, device, args.threads, config)
+    rows = bench.run_bench(args.audio, combos, reference, config)
+    print(bench.format_table(rows))
+    return 1 if all(row.error for row in rows) else 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="minutes")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -36,7 +51,14 @@ def main(argv: list[str] | None = None) -> int:
     fetch = commands.add_parser("fetch-model", help="モデルをダウンロードする(通信するのはこの操作だけ)")
     fetch.add_argument("--model")
     fetch.add_argument("--out", type=Path)
-    for command in (serve, fetch):
+    bench = commands.add_parser("bench", help="モデルごとの速さ・メモリ・誤り率を測る")
+    bench.add_argument("audio", type=Path)
+    bench.add_argument("--model", action="append", metavar="名前[:計算型]",
+                       help="何度でも指定できる。省くと候補のすべて")
+    bench.add_argument("--device", choices=("cpu", "cuda"))
+    bench.add_argument("--threads", action="append", type=int, help="何度でも指定できる")
+    bench.add_argument("--reference", type=Path, help="正解の文のファイル。指定すると誤り率を出す")
+    for command in (serve, fetch, bench):
         command.add_argument("--config", type=Path)
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
@@ -45,6 +67,8 @@ def main(argv: list[str] | None = None) -> int:
     config = cfg.load_config(args.config)
     if args.command == "serve":
         return _serve(config)
+    if args.command == "bench":
+        return _bench(config, args)
 
     model = args.model or cfg.resolve_model(config, config.device != "cpu" and cfg.probe_cuda())[1]
     folder = cfg.model_folder(args.out or config.model_dir, model)
