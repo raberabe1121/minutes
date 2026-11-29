@@ -29,7 +29,8 @@ if (state / "no-server").exists():
 sources = [line.split("|") for line in (state / "sources").read_text("utf-8").splitlines()]
 out = ""
 if sys.argv[1:] == ["info"]:
-    out = "Server Name: fake\\nDefault Sink: %s\\nDefault Source: %s\\n" % (
+    out = "Server String: %s\\nServer Name: fake\\nDefault Sink: %s\\nDefault Source: %s\\n" % (
+        os.environ.get("FAKE_SERVER", "/run/user/1000/pulse/native"),
         os.environ["FAKE_SINK"], os.environ["FAKE_SOURCE"])
 elif sys.argv[1:] == ["list", "short", "sources"]:
     out = "".join("%d\\t%s\\tmodule\\ts16le 2ch 48000Hz\\tIDLE\\n" % (i, n) for i, (n, _) in enumerate(sources))
@@ -208,3 +209,20 @@ def test_linux_gets_this_source(pulse, monkeypatch):
     monkeypatch.setattr(capture.platform, "release", lambda: "5.14.0-503.el9.x86_64")
     made = capture.create()
     assert isinstance(made, LinuxCapture) and made.supported() == (True, None)
+
+
+@pytest.mark.parametrize("address", ["tcp:192.168.1.5:4713", "tcp6:[fd00::5]:4713", "otherpc",
+                                     "{0123abcd}tcp:otherpc:4713"])
+def test_a_sound_server_on_the_network_is_refused(pulse, source, monkeypatch, address):
+    monkeypatch.setenv("FAKE_SERVER", address)  # audio would cross the network
+    ok, reason = source.supported()
+    assert not ok and "別の PC" in reason
+    with pytest.raises(OSError):
+        source.start("mic", None, lambda *a: None, lambda: None)
+    assert not (pulse / "parec-pid").exists()
+
+
+@pytest.mark.parametrize("address", ["unix:/run/user/1000/pulse/native", "{0123abcd}unix:/tmp/pulse/native"])
+def test_a_local_sound_server_is_accepted(pulse, source, monkeypatch, address):
+    monkeypatch.setenv("FAKE_SERVER", address)
+    assert source.supported() == (True, None)

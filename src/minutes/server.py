@@ -21,7 +21,9 @@ _TICK_SEC = 0.2
 _BROWSER = {"self": "browser", "other": "tab"}   # the source that sends over the WebSocket
 _SERVER = {"self": ("server", "mic"), "other": ("system", "loopback")}
 WEB = Path(__file__).with_name("web")
-_HEADERS = {"Content-Security-Policy": "default-src 'self'; img-src data:", "Cache-Control": "no-cache"}
+# frame-ancestors: another site must not lay this page under a click of its own
+_HEADERS = {"Content-Security-Policy": "default-src 'self'; img-src data:; frame-ancestors 'none'",
+            "Cache-Control": "no-cache"}
 
 
 def effective_sources(config, capture_supported: bool) -> tuple[str, str, str | None]:

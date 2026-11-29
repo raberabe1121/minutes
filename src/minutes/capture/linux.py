@@ -57,6 +57,15 @@ def _default(kind) -> str | None:
     return None
 
 
+def _is_local(info: str) -> bool:
+    """Whether the sound server is on this PC. PULSE_SERVER or client.conf can name another."""
+    for line in info.splitlines():
+        if line.startswith("Server String: "):
+            address = re.sub(r"^\{[^}]*\}", "", line.removeprefix("Server String: "))
+            return address.startswith(("/", "unix:"))
+    return False
+
+
 def _of_kind(kind) -> list[str]:
     return [n for n in _names() if n.endswith(".monitor") == (kind == "loopback")]
 
@@ -72,12 +81,16 @@ class LinuxCapture:
         if not (shutil.which("pactl") and shutil.which("parec")):
             return False, "pactl / parec がありません。pulseaudio-utils を入れると使えます。"
         try:
-            _pactl("info")
+            info = _pactl("info")
         except OSError:
             return False, "サウンドサーバー(PipeWire / PulseAudio)に接続できません。"
+        if not _is_local(info):
+            return False, "サウンドサーバーが別の PC を指しているため使いません(PULSE_SERVER の設定を確認してください)。"
         return True, None
 
     def list_devices(self, kind):
+        if not self.supported()[0]:
+            return []
         default, described = _default(kind), _descriptions()
         return [Device(n, described.get(n, n), n == default) for n in _of_kind(kind)]
 

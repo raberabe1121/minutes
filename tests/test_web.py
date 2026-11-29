@@ -51,3 +51,17 @@ def test_page_behaviour_in_node():
     script = Path(__file__).with_name("app_check.js")
     done = subprocess.run(["node", str(script)], capture_output=True, text=True)
     assert done.returncode == 0, done.stderr
+
+
+async def test_the_browser_is_told_not_to_translate(client):
+    # translating the page would send the transcript to the translation service
+    page = await (await client.get("/")).text()
+    assert '<html lang="ja" translate="no">' in page
+    assert '<meta name="google" content="notranslate">' in page
+
+
+@pytest.mark.parametrize("path", FILES)
+async def test_other_sites_cannot_frame_the_page(client, path):
+    # a framed page has our origin, so a click on a disguised "start" would be accepted
+    response = await client.get(path)
+    assert "frame-ancestors 'none'" in response.headers["Content-Security-Policy"]
