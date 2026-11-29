@@ -109,3 +109,5 @@ E と同じ音声。すべて int8、2 回ずつ測った値(処理÷音声)。
 
 - 交互に話す会話では、これより軽い
 - Teams を同時に動かした状態と、ノート PC では未確認
+
+- Whisper 以外の候補の調査:[asr-alternatives.md](asr-alternatives.md)
