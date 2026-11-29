@@ -1,0 +1,8 @@
+nvidia-cublas-cu12==12.9.3.13
+    # via
+    #   -r requirements-gpu.in
+    #   nvidia-cudnn-cu12
+nvidia-cuda-nvrtc-cu12==12.9.86
+    # via nvidia-cublas-cu12
+nvidia-cudnn-cu12==9.28.1.4
+    # via -r requirements-gpu.in
