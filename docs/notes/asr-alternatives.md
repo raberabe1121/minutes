@@ -20,6 +20,8 @@
 
 **ReazonSpeech の注:** データのライセンスは CDLA-Sharing-1.0 で、利用者は「SOLELY FOR THE PURPOSE OF JAPANESE COPYRIGHT ACT ARTICLE 30-4」(著作権法 30 条の 4 の目的に限る)に同意する必要がある。日本のテレビ音声から作られている [2][7]。**学習したモデルを業務で使えるかは、データのページにも、モデルのページにも書かれていない。** 法律の判断はしていない。
 
+**現在の既定の small:** 取得元の `Systran/faster-whisper-small` の表示は MIT、変換元の `openai/whisper-small` の表示は Apache-2.0(食い違いの説明はない)[14][15]。学習データは「インターネットから集めた 68 万時間の音声」で、データの利用条件の記載はない [15]。
+
 **SenseVoice の注:** ライセンスは利用・改変・共有を認め、出所の表示を求める。商用利用の記載はない。一方で「provided for reference and learning purposes only」とも書かれている [5]。
 
 ## 動かし方
@@ -76,3 +78,5 @@ GPU のない Intel N150(4 コア)での第三者の測定 [12]:
 11. https://k2-fsa.github.io/sherpa/onnx/sense-voice/pretrained.html
 12. https://github.com/1404423/asr-ja-bench-n150
 13. https://k2-fsa.github.io/sherpa/onnx/pretrained_models/offline-transducer/zipformer-transducer-models.html
+14. https://huggingface.co/Systran/faster-whisper-small
+15. https://huggingface.co/openai/whisper-small
