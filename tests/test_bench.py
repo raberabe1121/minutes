@@ -7,6 +7,7 @@ import pytest
 from audio import FIXTURES, RATE, fixture_wav, silence, tone
 from minutes import __main__, bench
 from minutes import config as cfg
+from minutes.pipeline import Transcript
 from serve_for_test import loud
 
 KOTOBA = "kotoba-tech/kotoba-whisper-v2.0-faster"
@@ -64,7 +65,7 @@ class FakeTranscriber:
 
     def transcribe(self, pcm):
         self.calls += 1
-        return "あい"
+        return Transcript("あい")
 
 
 def test_measure_transcribes_utterance_by_utterance(tmp_path):

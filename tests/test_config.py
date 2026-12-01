@@ -158,3 +158,23 @@ def test_beam_size_and_chunk_length(tmp_path):
     for text in ("beam_size = 0\n", "beam_size = 1.5\n", "chunk_length = 0\n", "chunk_length = 31\n"):
         with pytest.raises(ValueError):
             cfg.load_config(write(tmp_path, text))
+
+
+def test_glossary_and_filter_settings(tmp_path):
+    c = cfg.load_config(write(tmp_path, 'terms = ["脆弱性", "OpenSSL"]\nmin_avg_logprob = -0.8\n'
+                                        'merge_gap_sec = 5\ndrop_fillers = false\n'))
+    assert (c.terms, c.min_avg_logprob, c.merge_gap_sec, c.drop_fillers) == (
+        ["脆弱性", "OpenSSL"], -0.8, 5, False)
+    d = cfg.load_config(None)
+    assert (d.terms, d.max_no_speech_prob, d.min_avg_logprob, d.drop_fillers) == ([], 0.6, -1.2, True)
+    assert (d.merge_gap_sec, d.drop_foreign_words) == (3.0, 4)
+    assert "はい" in d.fillers and "ご視聴ありがとうございました" in d.drop_phrases
+
+
+@pytest.mark.parametrize("line", [
+    'terms = "脆弱性"', 'terms = [1]', 'fillers = "はい"', 'drop_phrases = "x"', 'drop_fillers = "no"',
+    'merge_gap_sec = -1', 'hallucination_silence_threshold = -2', 'drop_foreign_words = -1',
+    'min_avg_logprob = "low"', 'max_no_speech_prob = true'])
+def test_bad_filter_settings_are_rejected(tmp_path, line):
+    with pytest.raises(ValueError):
+        cfg.load_config(write(tmp_path, line + "\n"))

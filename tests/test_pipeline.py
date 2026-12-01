@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 
 from minutes.config import Config
-from minutes.pipeline import Pipeline
+from minutes.pipeline import Pipeline, Transcript
 from minutes.vad import Utterance
 
 
@@ -21,7 +21,9 @@ class GatedTranscriber:
         self.threads.add(threading.get_ident())
         if pcm[0] == -1:
             raise RuntimeError("boom")
-        return "" if pcm[0] == 0 else f"text{pcm[0]}"
+        if pcm[0] == -2:
+            return Transcript("", [("avg_logprob", "捨てた文")])
+        return Transcript("" if pcm[0] == 0 else f"text{pcm[0]}")
 
 
 def utterance(channel, number, sec=12.0):
@@ -89,6 +91,14 @@ async def test_empty_text_is_not_reported(pipeline, transcriber, events):
     pipeline.submit(utterance("self", 0, 1))
     await pipeline.drain()
     assert events["result"] == [] and pipeline.queue_length == 0
+
+
+async def test_a_result_with_only_dropped_text_is_reported_for_the_record(pipeline, transcriber, events):
+    transcriber.gate.set()
+    pipeline.submit(utterance("self", -2, 1))
+    await pipeline.drain()
+    [result] = events["result"]
+    assert (result.text, result.dropped) == ("", [("avg_logprob", "捨てた文")])
 
 
 async def test_discard_drops_pending_items(pipeline, transcriber, events):

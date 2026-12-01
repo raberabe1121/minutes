@@ -5,6 +5,9 @@ import os
 import wave
 from datetime import datetime
 
+from minutes import textrules
+from minutes.config import Config
+
 log = logging.getLogger(__name__)
 
 _SPEAKER = {"self": "自分", "other": "相手"}
@@ -14,8 +17,13 @@ def _iso(timestamp):
     return datetime.fromtimestamp(timestamp).astimezone().isoformat(timespec="milliseconds")
 
 
+def _line(started_at, speaker, text):
+    clock = datetime.fromtimestamp(started_at).strftime("%H:%M:%S")
+    return f"- [{clock}] {_SPEAKER[speaker]}: {' '.join(text.split())}\n"
+
+
 class Store:
-    def __init__(self, root, started_at: float, save_audio: bool):
+    def __init__(self, root, started_at: float, save_audio: bool, config: Config | None = None):
         name = datetime.fromtimestamp(started_at).strftime("%Y%m%d-%H%M%S")
         number = 1
         while True:
@@ -28,7 +36,8 @@ class Store:
         self.folder = folder
         self._save_audio = save_audio
         self._audio = {}
-        self._lines = []  # (started_at, markdown line)
+        self._config = config or Config()
+        self._rows = []  # (started_at, ended_at, speaker, text)
         self._closed = False
         (folder / "transcript.jsonl").touch()
         (folder / "transcript.md").touch()
@@ -39,12 +48,15 @@ class Store:
         row = {"started_at": _iso(result.started_at), "ended_at": _iso(result.ended_at),
                "speaker": result.channel, "text": result.text,
                "processing_sec": round(result.processing_sec, 3)}
-        clock = datetime.fromtimestamp(result.started_at).strftime("%H:%M:%S")
-        line = f"- [{clock}] {_SPEAKER[result.channel]}: {' '.join(result.text.split())}\n"
-        self._lines.append((result.started_at, line))
+        rows = [row] if result.text else []
+        # dropped text is kept here only, to check later that no real speech was lost
+        rows += [{**row, "text": text, "dropped": reason} for reason, text in result.dropped]
         # opened per result so that everything so far survives a crash
-        self._write("transcript.jsonl", json.dumps(row, ensure_ascii=False) + "\n", "a")
-        self._write("transcript.md", line, "a")
+        self._write("transcript.jsonl",
+                    "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), "a")
+        if result.text:
+            self._rows.append((result.started_at, result.ended_at, result.channel, result.text))
+            self._write("transcript.md", _line(result.started_at, result.channel, result.text), "a")
 
     def append_audio(self, channel: str, pcm) -> None:
         if self._closed or not self._save_audio:
@@ -64,10 +76,16 @@ class Store:
         for writer in self._audio.values():
             writer.close()
         try:
-            self._write("transcript.md.tmp", "".join(line for _, line in sorted(self._lines)), "w")
+            self._write("transcript.md.tmp", self._markdown(), "w")
             os.replace(self.folder / "transcript.md.tmp", self.folder / "transcript.md")
         except OSError:
-            log.exception("could not sort transcript.md; it stays in completion order")
+            log.exception("could not rewrite transcript.md; it stays one line per utterance")
+
+    def _markdown(self):
+        rows = self._rows
+        if self._config.drop_fillers:  # before merging, so that a filler does not split a paragraph
+            rows = [r for r in rows if not textrules.is_filler(r[3], self._config.fillers)]
+        return "".join(_line(*p) for p in textrules.paragraphs(rows, self._config.merge_gap_sec))
 
     def _write(self, name, text, mode):
         with open(self.folder / name, mode, encoding="utf-8", newline="\n") as f:

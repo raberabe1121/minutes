@@ -14,6 +14,7 @@ import pytest
 from audio import silence, tone
 from minutes import server
 from minutes.config import Config
+from minutes.pipeline import Transcript
 from serve_for_test import Fake, loud, no_capture
 
 
@@ -24,7 +25,7 @@ class Gated:
 
     def transcribe(self, pcm):
         assert self.gate.wait(5)
-        return f"{len(pcm) // 16000}s"
+        return Transcript(f"{len(pcm) // 16000}s")
 
 
 @pytest.fixture
@@ -105,6 +106,7 @@ async def test_first_messages_give_defaults_and_state(client):
     # system audio is not implemented yet, so "other" falls back to the tab with a reason
     assert (devices["supported"], devices["default_self"], devices["default_other"]) == (False, "browser", "tab")
     assert devices["reason"]
+    assert devices["merge_gap_sec"] == 3.0
     assert (await until(ws, "status"))["state"] == "idle"
 
 

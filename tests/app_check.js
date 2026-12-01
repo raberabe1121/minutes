@@ -8,8 +8,10 @@ const elements = {};
 function element() {
   return {
     hidden: false, disabled: false, textContent: "", value: "", children: [], options: [],
-    replaceChildren(...c) { this.children = c; }, append(...c) { this.children.push(...c); },
-    prepend() {}, lastElementChild: null, dataset: {},
+    replaceChildren(...c) { this.children.length = 0; this.append(...c); },
+    append(...c) { for (const child of c) { child.parent = this; this.children.push(child); } },
+    remove() { this.parent.children.splice(this.parent.children.indexOf(this), 1); },
+    dataset: {},
   };
 }
 const $ = (id) => (elements[id] ||= element());
@@ -64,3 +66,33 @@ assert.strictEqual($("system-note").hidden, true);
 assert.strictEqual($("start").disabled, true, "nothing captured yet");
 receive(devices(true, "browser", "system"));
 assert.strictEqual($("other-source").value, "tab");
+
+// one paragraph per speaker; results arrive in completion order, not in speaking order
+receive({ ...devices(true, "browser", "system"), merge_gap_sec: 3 });
+const result = (channel, start, end, text) =>
+  receive({ type: "result", channel, started_at: start, ended_at: end, text });
+const shown = () => $("log").children.map((line) => [line.children[1].textContent, line.children[2].textContent]);
+result("self", 10, 12, "まず。");
+result("self", 14, 15, "次に");
+result("self", 30, 31, "別の話");
+assert.deepStrictEqual(shown(), [["自分", "まず。次に"], ["自分", "別の話"]]);
+const first = $("log").children[0];
+result("self", 32, 33, "です");
+assert.deepStrictEqual(shown(), [["自分", "まず。次に"], ["自分", "別の話 です"]]);
+assert.strictEqual($("log").children[0], first, "unchanged paragraphs are not rebuilt");
+result("other", 12.5, 13, "質問");  // finished late, spoken between the two: splits the paragraph
+assert.deepStrictEqual(shown(), [["自分", "まず。"], ["相手", "質問"], ["自分", "次に"], ["自分", "別の話 です"]]);
+
+// a new meeting starts with an empty log
+receive({ ...idle, state: "running" });
+assert.strictEqual($("log").children.length, 0);
+result("other", 100, 101, "新しい会議");
+assert.deepStrictEqual(shown(), [["相手", "新しい会議"]]);
+
+// 0 turns merging off
+receive(idle);
+receive({ ...devices(true, "browser", "system"), merge_gap_sec: 0 });
+receive({ ...idle, state: "running" });
+result("self", 1, 2, "a");
+result("self", 2, 3, "b");
+assert.strictEqual($("log").children.length, 2);

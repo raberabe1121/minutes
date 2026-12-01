@@ -7,6 +7,7 @@ import numpy as np
 from minutes import server
 from minutes.capture.base import Unsupported
 from minutes.config import Config
+from minutes.pipeline import Transcript
 
 
 def no_capture():
@@ -15,7 +16,7 @@ def no_capture():
 
 class Fake:
     def transcribe(self, pcm):
-        return "テスト"
+        return Transcript("テスト")
 
 
 def loud():

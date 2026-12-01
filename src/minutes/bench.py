@@ -10,13 +10,13 @@ import subprocess
 import sys
 import threading
 import time
-import unicodedata
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
 import numpy as np
 
 from minutes import config as cfg
+from minutes.textrules import letters
 
 DEFAULT_MODELS = ("small", "medium", "large-v3-turbo", "kotoba-tech/kotoba-whisper-v2.0-faster")
 _RATE = 16000
@@ -68,15 +68,9 @@ def make_combos(models, device: str, threads, config: cfg.Config, beams=None) ->
     return combos
 
 
-def _letters(text: str) -> str:
-    """Without punctuation, symbols and spaces; full and half width treated alike."""
-    return "".join(c for c in unicodedata.normalize("NFKC", text).lower()
-                   if unicodedata.category(c)[0] in "LNM")
-
-
 def cer(reference: str, text: str) -> float:
     """Character error rate. A different spelling (kanji or kana) counts as an error."""
-    ref, hyp = _letters(reference), _letters(text)
+    ref, hyp = letters(reference), letters(text)
     row = list(range(len(hyp) + 1))
     for i, expected in enumerate(ref, 1):
         previous, row[0] = row[0], i
@@ -188,7 +182,7 @@ def measure(audio_path, combo: Combo, reference: str | None, config: cfg.Config,
     transcriber = transcriber_factory(config, combo.device == "cuda")
     row.load_sec = time.perf_counter() - started
     started = time.perf_counter()
-    text = "".join(transcriber.transcribe(piece) for piece in pieces)
+    text = "".join(transcriber.transcribe(piece).text for piece in pieces)
     row.process_sec = time.perf_counter() - started
     row.audio_sec = len(pcm) / _RATE
     row.utterances = len(pieces)

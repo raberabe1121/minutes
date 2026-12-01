@@ -16,6 +16,18 @@ _CHOICES = {
     "source_other": ("tab", "system", "off"),
 }
 _MODEL_FILES = ("config.json", "model.bin", "tokenizer.json")
+# sentences Whisper makes up from sound that is not clear speech
+_DROP_PHRASES = (
+    "ご視聴ありがとうございました", "ご視聴ありがとうございます", "最後までご視聴ありがとうございました",
+    "最後までご視聴いただきありがとうございました", "ご視聴いただきありがとうございました",
+    "チャンネル登録をお願いします", "チャンネル登録お願いします", "チャンネル登録よろしくお願いします",
+    "チャンネル登録をお願いいたします", "高評価とチャンネル登録をお願いします",
+    "チャンネル登録と高評価をお願いします", "字幕をご視聴頂きましてありがとうございました",
+    "チャンネル登録、ご視聴ください")
+_FILLERS = (
+    "あ", "あー", "あの", "あのー", "い", "う", "うー", "うーん", "うん", "え", "えー", "ええ",
+    "えっと", "えと", "えーと", "えーっと", "お", "おー", "はい", "ふーん", "へえ", "へー",
+    "ほう", "まあ", "ん", "んー", "そのー")
 
 
 @dataclass
@@ -42,6 +54,16 @@ class Config:
     max_utterance_sec: float = 15.0
     warn_on_sec: float = 30.0
     warn_off_sec: float = 10.0
+    terms: list[str] = field(default_factory=list)   # glossary given to the model
+    max_no_speech_prob: float = 0.6                  # segments above this are dropped
+    min_avg_logprob: float = -1.2                    # segments below this are dropped
+    hallucination_silence_threshold: float = 0.0     # seconds; 0 is off
+    drop_phrases: list[str] = field(default_factory=lambda: list(_DROP_PHRASES))
+    # in "ja": drop text of this many Latin words and no Japanese, and "Thank you." and the like
+    drop_foreign_words: int = 4
+    merge_gap_sec: float = 3.0       # one speaker's utterances this close are one paragraph
+    drop_fillers: bool = True        # leave fillers out of transcript.md
+    fillers: list[str] = field(default_factory=lambda: list(_FILLERS))
 
 
 def load_config(path: Path | str | None) -> Config:
@@ -66,6 +88,18 @@ def load_config(path: Path | str | None) -> Config:
     chunk = values.get("chunk_length", 30)
     if not isinstance(chunk, int) or not 1 <= chunk <= 30:
         raise ValueError(f"chunk_length must be from 1 to 30: {chunk!r}")
+    for key in ("terms", "drop_phrases", "fillers"):
+        value = values.get(key, [])
+        if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
+            raise ValueError(f"{key} must be a list of strings: {value!r}")
+    for key, low, high in (("max_no_speech_prob", 0, 1), ("min_avg_logprob", -100, 0),
+                           ("hallucination_silence_threshold", 0, 3600), ("merge_gap_sec", 0, 3600),
+                           ("drop_foreign_words", 0, 1000)):
+        value = values.get(key, low)
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not low <= value <= high:
+            raise ValueError(f"{key} must be from {low} to {high}: {value!r}")
+    if not isinstance(values.get("drop_fillers", True), bool):
+        raise ValueError(f"drop_fillers must be true or false: {values['drop_fillers']!r}")
     return Config(**values)
 
 

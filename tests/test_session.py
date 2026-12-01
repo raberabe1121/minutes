@@ -5,7 +5,7 @@ import pytest
 
 from audio import silence, tone
 from minutes.config import Config
-from minutes.pipeline import Pipeline
+from minutes.pipeline import Pipeline, Result, Transcript
 from minutes.session import Session
 
 T0 = 1_000_000.0
@@ -13,7 +13,7 @@ T0 = 1_000_000.0
 
 class LengthTranscriber:
     def transcribe(self, pcm):
-        return f"{len(pcm) / 16000:.0f}s"
+        return Transcript(f"{len(pcm) / 16000:.0f}s")
 
 
 def loud():
@@ -54,6 +54,17 @@ async def test_one_channel_only_is_saved_under_configured_folder(parts):
     assert result["channel"] == "other" and result["started_at"] == T0
     assert set(result) == {"type", "channel", "started_at", "ended_at", "text", "processing_sec"}
     assert states(events) == ["running", "draining", "idle"]
+
+
+async def test_dropped_text_is_saved_but_never_sent_to_the_page(parts):
+    session, events, config = parts
+    session.start()
+    session.handle_result(Result("other", T0, T0 + 1, "", 0.1, [("english", "Thank you.")]))
+    session.handle_result(Result("other", T0 + 2, T0 + 3, "本文", 0.1, [("stock_phrase", "定型文")]))
+    await session.end()
+    assert [e["text"] for e in events if e["type"] == "result"] == ["本文"]
+    assert [(r["text"], r.get("dropped")) for r in rows(config)] == [
+        ("Thank you.", "english"), ("本文", None), ("定型文", "stock_phrase")]
 
 
 async def test_two_channels_keep_their_speaker(parts):

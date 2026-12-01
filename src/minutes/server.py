@@ -100,7 +100,8 @@ class _Meetings:
                 listed[channel] = []
         return {"type": "devices", "supported": supported,
                 "reason": f"{reason}({why})" if reason else None,
-                "default_self": mine, "default_other": theirs, **listed}
+                "default_self": mine, "default_other": theirs,
+                "merge_gap_sec": self.config.merge_gap_sec, **listed}
 
     def new_client(self, ws):
         client = _Client(ws)

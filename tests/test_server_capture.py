@@ -10,13 +10,14 @@ from audio import tone
 from minutes import server
 from minutes.capture.base import Device
 from minutes.config import Config
+from minutes.pipeline import Transcript
 from serve_for_test import loud
 from test_server import connect, until
 
 
 class Fake:
     def transcribe(self, pcm):
-        return f"{len(pcm) / 16000:.0f}s"
+        return Transcript(f"{len(pcm) / 16000:.0f}s")
 
 
 class FakeCapture:
