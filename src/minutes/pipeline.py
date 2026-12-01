@@ -4,9 +4,16 @@ import logging
 import time
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from typing import NamedTuple
 
 log = logging.getLogger(__name__)
+
+
+class Transcript(NamedTuple):
+    """What the transcriber returns for one utterance."""
+    text: str
+    dropped: list = []  # (reason, text) of segments left out; never changed in place
 
 
 @dataclass
@@ -16,6 +23,7 @@ class Result:
     ended_at: float
     text: str
     processing_sec: float
+    dropped: list = field(default_factory=list)
 
 
 class Pipeline:
@@ -74,11 +82,11 @@ class Pipeline:
             utterance = self._queue[0]
             started = time.monotonic()
             try:
-                text = await loop.run_in_executor(
+                text, dropped = await loop.run_in_executor(
                     self._executor, self._transcriber.transcribe, utterance.pcm)
-                if text:
+                if text or dropped:
                     self._on_result(Result(utterance.channel, utterance.started_at, utterance.ended_at,
-                                           text, time.monotonic() - started))
+                                           text, time.monotonic() - started, dropped))
             except Exception as error:
                 log.exception("transcription failed")
                 self._on_error(f"文字起こしに失敗しました: {error}")

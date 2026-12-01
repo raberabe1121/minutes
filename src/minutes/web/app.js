@@ -15,6 +15,8 @@ const SOURCE_NAME = { server: "サーバー側のマイク", system: "システ�
 let chosen = false;    // the sources have been preselected once
 let socket = null;
 let state = "idle";
+const results = [];    // this meeting's utterances, in the order the speech started
+let mergeGap = 0;      // seconds, from the server
 
 function show(id, text) {
   $(id).textContent = text || "";
@@ -75,6 +77,7 @@ function showDevices(message) {
     list.value = message[channel].some((d) => d.id === previous) ? previous : "";
   }
   chosen = true;
+  mergeGap = message.merge_gap_sec || 0;
   update();
 }
 
@@ -92,10 +95,11 @@ function connect() {
 
 function receive(message) {
   if (message.type === "result") {
-    addLine(message);
+    addResult(message);
   } else if (message.type === "status") {
     if (state === "idle" && message.state === "running") {
       $("log").replaceChildren();
+      results.length = 0;
       show("error", "");
     }
     state = message.state;
@@ -113,24 +117,52 @@ function receive(message) {
   }
 }
 
-// Lines are kept in the order the speech started, which is not the order results arrive.
-function addLine(result) {
-  const log = $("log");
-  const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 30;
+// The same rule as transcript.md (textrules.py), except that fillers are shown here.
+function paragraphs(list, gap) {
+  const found = [];
+  for (const r of list) {
+    const last = found[found.length - 1];
+    if (last && gap > 0 && last.channel === r.channel && r.started_at - last.ended_at <= gap) {
+      const glue = /[。、？！]$/.test(last.text) && !/^[\x00-\x7f]/.test(r.text) ? "" : " ";
+      last.text += glue + r.text;
+      last.ended_at = Math.max(last.ended_at, r.ended_at);
+    } else {
+      found.push({ channel: r.channel, started_at: r.started_at, ended_at: r.ended_at, text: r.text });
+    }
+  }
+  return found;
+}
+
+const keyOf = (p) => JSON.stringify([p.channel, p.started_at, p.text]);
+
+function paragraphLine(p) {
   const line = document.createElement("div");
-  line.className = `line ${result.channel}`;
-  line.dataset.start = result.started_at;
-  const time = new Date(result.started_at * 1000).toLocaleTimeString("ja-JP", { hour12: false });
-  for (const [cls, text] of [["time", time], ["who", NAME[result.channel]], ["text", result.text]]) {
+  line.className = `line ${p.channel}`;
+  line.dataset.key = keyOf(p);
+  const time = new Date(p.started_at * 1000).toLocaleTimeString("ja-JP", { hour12: false });
+  for (const [cls, text] of [["time", time], ["who", NAME[p.channel]], ["text", p.text]]) {
     const span = document.createElement("span");
     span.className = cls;
     span.textContent = text;
     line.append(span);
   }
-  let after = log.lastElementChild;
-  while (after && Number(after.dataset.start) > result.started_at) after = after.previousElementSibling;
-  if (after) after.after(line);
-  else log.prepend(line);
+  return line;
+}
+
+// Results arrive in the order they are finished, so a late one can split a paragraph.
+// Lines before the first change are left alone, so that a selection in them survives.
+function addResult(result) {
+  let at = results.length;
+  while (at > 0 && results[at - 1].started_at > result.started_at) at -= 1;
+  results.splice(at, 0, result);
+  const log = $("log");
+  const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 30;
+  const wanted = paragraphs(results, mergeGap);
+  const shown = log.children;
+  let same = 0;
+  while (same < shown.length && same < wanted.length && shown[same].dataset.key === keyOf(wanted[same])) same += 1;
+  while (shown.length > same) shown[shown.length - 1].remove();
+  for (const p of wanted.slice(same)) log.append(paragraphLine(p));
   if (atBottom) log.scrollTop = log.scrollHeight;
 }
 

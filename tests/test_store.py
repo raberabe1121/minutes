@@ -3,7 +3,9 @@ import wave
 from datetime import datetime
 
 import numpy as np
+import pytest
 
+from minutes.config import Config
 from minutes.pipeline import Result
 from minutes.store import Store
 
@@ -42,6 +44,51 @@ def test_markdown_is_sorted_by_start_time_on_close(tmp_path):
         "- [09:05:05] 自分: さき\n- [09:05:13] 相手: あと\n")
     texts = [json.loads(l)["text"] for l in (store.folder / "transcript.jsonl").read_text("utf-8").splitlines()]
     assert texts == ["あと", "さき"]  # JSONL keeps completion order
+
+
+def markdown(store):
+    return (store.folder / "transcript.md").read_text(encoding="utf-8")
+
+
+def test_close_merges_one_speakers_utterances_and_leaves_jsonl_alone(tmp_path):
+    store = Store(tmp_path, T0, False)
+    store.append(result("other", 0, "今日は。"))        # ends at +2
+    store.append(result("other", 4, "晴れです。"))      # 2 s later: same paragraph
+    store.append(result("other", 20, "次の話です"))     # much later: a new one
+    assert len(markdown(store).splitlines()) == 3      # per utterance while the meeting runs
+    store.close()
+    assert markdown(store) == (
+        "- [09:05:03] 相手: 今日は。晴れです。\n- [09:05:23] 相手: 次の話です\n")
+    assert len((store.folder / "transcript.jsonl").read_text("utf-8").splitlines()) == 3
+
+
+@pytest.mark.parametrize("drop", [True, False])
+def test_fillers_are_left_out_of_markdown_only(tmp_path, drop):
+    store = Store(tmp_path, T0, False, Config(drop_fillers=drop))
+    store.append(result("other", 0, "予算の話です。"))
+    store.append(result("self", 2, "はい。"))
+    store.append(result("other", 3, "続けます。"))
+    store.close()
+    assert markdown(store) == ("- [09:05:03] 相手: 予算の話です。続けます。\n" if drop else
+                               "- [09:05:03] 相手: 予算の話です。\n- [09:05:05] 自分: はい。\n"
+                               "- [09:05:06] 相手: 続けます。\n")
+    assert len((store.folder / "transcript.jsonl").read_text("utf-8").splitlines()) == 3
+
+
+def test_dropped_text_goes_to_jsonl_only(tmp_path):
+    store = Store(tmp_path, T0, False)
+    store.append(Result("other", T0, T0 + 2, "本文", 0.5, [("stock_phrase", "ご視聴ありがとうございました")]))
+    store.append(Result("self", T0 + 10, T0 + 12, "", 0.5, [("avg_logprob", "自信のない文")]))
+    assert markdown(store) == "- [09:05:03] 相手: 本文\n"
+    store.close()
+    assert markdown(store) == "- [09:05:03] 相手: 本文\n"
+    rows = [json.loads(l) for l in (store.folder / "transcript.jsonl").read_text("utf-8").splitlines()]
+    assert [(r["speaker"], r["text"], r.get("dropped")) for r in rows] == [
+        ("other", "本文", None),
+        ("other", "ご視聴ありがとうございました", "stock_phrase"),
+        ("self", "自信のない文", "avg_logprob")]
+    assert "dropped" not in rows[0]
+    assert rows[2]["started_at"] != rows[0]["started_at"] and rows[2]["ended_at"]
 
 
 def test_audio_is_not_saved_by_default(tmp_path):

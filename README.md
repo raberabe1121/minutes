@@ -58,6 +58,9 @@ Python が動くようになったら、業務の音声を流す前に確かめ�
 - 「システムの音声」には、通知音や別のアプリの音も入ります
 - 「ブラウザのタブ」はブラウザの会議向けです。タブを選ぶときに「タブの音声も共有する」を入れてください。Teams のデスクトップアプリの音は取れません
 - 記録は会議ごとのフォルダ(開始時刻の名前)の `transcript.md` と `transcript.jsonl` です
+- 同じ話者の発話が数秒以内(`merge_gap_sec`)に続くと、画面と `transcript.md` では 1 つの段落にまとめます。`transcript.jsonl` は発話ごとのままです。間にもう一方の話者の発話があると分かれます
+- `transcript.md` をまとめるのは「終了」のときです。会議中のファイルは 1 発話 1 行で追記します
+- `transcript.md` では、相づちだけの発話(「えー」「はい」など)を省きます。質問への返事の「はい」も省くので、必要なら `drop_fillers = false` にしてください。画面と `transcript.jsonl` には残ります
 - 処理が追いつかないときは画面に警告が出ます。音声は捨てずに順番待ちになります
 
 ## ネット接続なしで使う(モデルの持ち込み)
@@ -145,6 +148,49 @@ source_self = "server"
 | `min_speech_sec` | `0.3` | これより短い音は捨てる |
 | `max_utterance_sec` | `15.0` | 長い発話はこの長さで切る |
 | `warn_on_sec` / `warn_off_sec` | `30` / `10` | 順番待ちの音声がこの秒数で警告を出す / 消す |
+| `terms` | `[]` | 用語の一覧(下の「用語の辞書」) |
+| `max_no_speech_prob` | `0.6` | モデルが「声ではない」と判断した度合いがこれを超える文は捨てる |
+| `min_avg_logprob` | `-1.2` | モデルの自信(対数確率の平均)がこれを下回る文は捨てる。0 に近いほど多く捨てる |
+| `hallucination_silence_threshold` | `0`(使わない) | faster-whisper の同名の指定(秒)。使うと単語の時刻も計算する |
+| `drop_phrases` | 「ご視聴ありがとうございました」など | この文だけでできている結果は捨てる。`[]` で無効 |
+| `drop_foreign_words` | `4` | `language = "ja"` のとき、日本語を含まず英単語がこの数以上ある文と、「Thank you.」「Bye.」などの短い定型文は捨てる。`0` で無効 |
+| `merge_gap_sec` | `3.0` | 同じ話者の発話の間がこの秒数以内なら 1 つの段落にする。`0` で無効 |
+| `drop_fillers` | `true` | `transcript.md` で相づちだけの発話を省く |
+| `fillers` | 「えー」「はい」など | 相づちとみなす語。指定すると一覧を置き換える |
+
+`drop_phrases` と `fillers` の既定の一覧は [src/minutes/config.py](src/minutes/config.py) にあります。
+
+### 用語の辞書
+
+```toml
+terms = ["脆弱性", "OpenSSL", "原価率", "利益率", "有給休暇", "確定拠出年金", "年末調整", "VPN", "DNS"]
+```
+
+- faster-whisper の `hotwords` に渡します。長すぎる一覧は後ろが使われません(約 220 トークンまで。上の例の 9 語で 48 トークン)
+- はっきりしない音では、**用語の一覧そのものが文字になって出ることがあります**。用語が 3 個以上並ぶだけの結果は捨てますが、2 個以下や、ほかの文字が混じったものは残ります。そのため、本当に用語を 3 つ以上並べて読み上げただけの発話も捨てます
+
+### 捨てた結果
+
+上の指定で捨てた文は、画面と `transcript.md` には出さず、`transcript.jsonl` にだけ `"dropped": "<理由>"` を付けて残します。時刻は、その文を含む発話のものです。`transcript.jsonl` を別の用途で読むときは、`dropped` がある行を除いてください。
+
+| 理由 | 内容 | 関係する設定 |
+|---|---|---|
+| `no_speech_prob` | モデルが「声ではない」と判断した | `max_no_speech_prob` |
+| `avg_logprob` | モデルの自信が低い | `min_avg_logprob` |
+| `stock_phrase` | 定型文だけ | `drop_phrases` |
+| `english` | 日本語の会議の英文 | `drop_foreign_words` |
+| `term_echo` | 用語が並んでいるだけ | `terms` |
+
+本物の発言が混じっていないかは、たとえば PowerShell で次のように確かめます(会議のフォルダで実行)。
+
+```powershell
+Select-String -Path transcript.jsonl -Pattern '"dropped"' -Encoding utf8
+```
+
+次のものは文字にならないため、`transcript.jsonl` にも残りません:区切り(VAD)が声ではないと判断した音と、faster-whisper の内部で飛ばした区間(`no_speech_prob` が 0.6 を超え、かつ自信が低いもの)。確かめるのに音声も要るときは `save_audio = true` にします。
+
+- 実際にそう言った場合(会議の中の「ご視聴ありがとうございました」や、英語だけの発言)も捨てます
+- 作り話の文をすべて防げるわけではありません。測った結果は [docs/notes/spikes.md](docs/notes/spikes.md) の I にあります
 
 ## ベンチマーク(使うモデルを決める)
 
@@ -158,6 +204,17 @@ Windows では `minutes` の代わりに `.venv\Scripts\python -m minutes` を�
 - 「処理時間 ÷ 音声の長さ」が 1 を超える組は、話し続けると遅れが積み上がります。2 人が同時に話すことと、Teams の負荷を考えて、余裕を見てください
 - `--reference` を指定すると文字の誤り率を出します。文字起こしの本文は表示も保存もしません
 - 会議と同じ条件に近づけるには、Teams の通話(業務以外)を動かしながら実行します
+
+## 用語の辞書の効果を確かめる
+
+`scripts/make_test_audio.ps1` で作る `tests/fixtures/terms.wav` を、辞書ありとなしで比べます。`terms.toml` には上の `terms` の行を書きます。
+
+```
+minutes bench tests/fixtures/terms.wav --reference tests/fixtures/terms.txt --model small
+minutes bench tests/fixtures/terms.wav --reference tests/fixtures/terms.txt --model small --config terms.toml
+```
+
+誤り率は漢字とかな、大文字と小文字以外の表記の違いも数えます。
 
 ## テスト
 
@@ -177,7 +234,7 @@ uv pip install -r requirements-dev.txt
 
 | 環境 | 状況 |
 |---|---|
-| WSL2 + GPU(Ubuntu 26.04) | 自動テストは成功(146 件、Windows 専用の 1 件はスキップ)。ネットワークを切って起動し、合成音声を文字にして保存できた。通常の状態で合成音声を流して監視した約 100 秒間、サーバーの外向きの接続はなかった。Chrome での手動確認は未完了 |
+| WSL2 + GPU(Ubuntu 26.04) | 自動テストは成功(2026-12-01、221 件、Windows 専用の 1 件はスキップ)。ネットワークを切って起動し、合成音声を文字にして保存できた。通常の状態で合成音声を流して監視した約 100 秒間、サーバーの外向きの接続はなかった。Chrome での手動確認は未完了 |
 | Windows 11 の Python(自宅 PC) | 未確認(Smart App Control にブロックされ、起動できなかった) |
 | Windows 11 の業務用ノート | 未確認 |
 | Rocky Linux 9 | 未確認 |

@@ -22,7 +22,7 @@ class Session:
         if self.state != "idle":
             raise RuntimeError("a meeting is already open")
         self._segmenters = {c: Segmenter(c, self._config, self._factory()) for c in CHANNELS}
-        self._store = Store(self._config.save_dir, time.time(), self._config.save_audio)
+        self._store = Store(self._config.save_dir, time.time(), self._config.save_audio, self._config)
         self._set("running")
 
     def feed(self, channel: str, pcm, captured_at: float) -> None:
@@ -68,6 +68,8 @@ class Session:
         if self._store is None:
             return
         self._store.append(result)
+        if not result.text:
+            return  # everything was dropped: nothing to show
         self._on_event({"type": "result", "channel": result.channel, "started_at": result.started_at,
                         "ended_at": result.ended_at, "text": result.text,
                         "processing_sec": result.processing_sec})
