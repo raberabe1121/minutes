@@ -2,7 +2,7 @@
 
 Each combination runs in its own process, so that memory is measured per model and a crash
 (out of memory) does not stop the rest. The audio is split and transcribed utterance by
-utterance, as during a meeting. The transcript is never printed, logged or passed back:
+utterance, as during a meeting, or packed into windows, as `minutes refine` does. The transcript is never printed, logged or passed back:
 the audio given to this command may be a real conversation.
 """
 import json
@@ -20,6 +20,7 @@ from minutes.textrules import letters
 
 DEFAULT_MODELS = ("small", "medium", "large-v3-turbo", "kotoba-tech/kotoba-whisper-v2.0-faster")
 _RATE = 16000
+_MODE_NAMES = {"meeting": "会議中の方式", "refine": "清書の方式"}
 
 
 @dataclass
@@ -30,6 +31,7 @@ class Combo:
     threads: int
     beam_size: int = 5
     chunk_length: int | None = None
+    mode: str = "meeting"  # or "refine"
 
 
 @dataclass
@@ -48,6 +50,7 @@ class BenchRow:
     error: str | None = None
     beam_size: int = 5
     chunk_length: int | None = None
+    mode: str = "meeting"
 
     @property
     def ratio(self) -> float | None:
@@ -56,13 +59,20 @@ class BenchRow:
         return self.process_sec / self.audio_sec
 
 
-def make_combos(models, device: str, threads, config: cfg.Config, beams=None) -> list[Combo]:
+def make_combos(models, device: str, threads, config: cfg.Config, beams=None,
+                modes=None) -> list[Combo]:
     """models are "name" or "name:compute_type"."""
+    modes = modes or ["meeting"]
+    if models:
+        wanted = [(model, mode) for model in models for mode in modes]
+    else:
+        wanted = [(model, mode) for mode in modes
+                  for model in (DEFAULT_MODELS if mode == "meeting" else [config.refine_model])]
     combos = []
-    for item in models or DEFAULT_MODELS:
+    for item, mode in wanted:
         name, _, compute_type = item.partition(":")
         compute_type = compute_type or ("float16" if device == "cuda" else "int8")
-        combos += [Combo(name, compute_type, device, n, beam, config.chunk_length)
+        combos += [Combo(name, compute_type, device, n, beam, config.chunk_length, mode)
                    for n in threads or [config.cpu_threads]
                    for beam in beams or [config.beam_size]]
     return combos
@@ -137,11 +147,11 @@ class _Vram:
         return max(self._most, self._read() or 0) - self._before
 
 
-def _utterances(pcm: np.ndarray, config: cfg.Config, speech_prob) -> list[np.ndarray]:
+def _utterances(pcm: np.ndarray, config: cfg.Config, speech_prob) -> list:
     from minutes.vad import Segmenter
 
     segmenter = Segmenter("other", config, speech_prob())
-    return [u.pcm for u in segmenter.feed(pcm, 0.0) + segmenter.flush()]
+    return segmenter.feed(pcm, 0.0) + segmenter.flush()
 
 
 def _load_audio(path) -> np.ndarray:
@@ -163,6 +173,8 @@ def _load_audio(path) -> np.ndarray:
 def measure(audio_path, combo: Combo, reference: str | None, config: cfg.Config,
             transcriber_factory=None, speech_prob=None) -> BenchRow:
     """Measure one combination in this process."""
+    from minutes import refine
+
     if transcriber_factory is None:
         from minutes.transcribe import Transcriber as transcriber_factory
     if speech_prob is None:
@@ -171,6 +183,8 @@ def measure(audio_path, combo: Combo, reference: str | None, config: cfg.Config,
     config = replace(config, model=combo.model, compute_type=combo.compute_type,
                      device=combo.device, cpu_threads=combo.threads, model_path=None,
                      beam_size=combo.beam_size, chunk_length=combo.chunk_length)
+    if combo.mode == "refine":
+        config = refine.segmenter_config(config)
     row = BenchRow(**asdict(combo))
     pcm = _load_audio(audio_path)
     pieces = _utterances(pcm, config, speech_prob)
@@ -182,7 +196,10 @@ def measure(audio_path, combo: Combo, reference: str | None, config: cfg.Config,
     transcriber = transcriber_factory(config, combo.device == "cuda")
     row.load_sec = time.perf_counter() - started
     started = time.perf_counter()
-    text = "".join(transcriber.transcribe(piece).text for piece in pieces)
+    if combo.mode == "refine":
+        text = "".join(result.text for result in refine.transcribe(pieces, transcriber))
+    else:
+        text = "".join(transcriber.transcribe(piece.pcm).text for piece in pieces)
     row.process_sec = time.perf_counter() - started
     row.audio_sec = len(pcm) / _RATE
     row.utterances = len(pieces)
@@ -223,7 +240,7 @@ def format_table(rows) -> str:
     for row in rows:
         chunk = "" if row.chunk_length is None else f" / chunk_length {row.chunk_length}"
         lines.append(f"{row.model} / {row.compute_type} / {row.device} / スレッド {row.threads}"
-                     f" / beam {row.beam_size}{chunk}")
+                     f" / beam {row.beam_size}{chunk} / {_MODE_NAMES[row.mode]}")
         if row.error:
             lines.append(f"  エラー: {row.error}")
             continue

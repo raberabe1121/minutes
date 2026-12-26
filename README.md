@@ -7,7 +7,7 @@
 - 同じ PC のほかのプログラムや利用者は接続できます。ほかの人と共有する PC では使わないでください
 - 文字起こしの画面を、ブラウザの翻訳機能や拡張機能で読み取らせないでください(本文が外に送られることがあります)。画面には翻訳しない指定を入れています
 - 記録の保存先(`save_dir`)には、OneDrive などで同期されるフォルダを指定しないでください
-- 音声そのものは、既定では保存しません
+- 音声そのものは、既定では保存しません。会議後の清書のために保存した音声は、清書が成功すると消します
 - 依存ライブラリのテレメトリは止めています。特に ONNX Runtime は、何もしないと起動時に端末とプロセスの情報を Microsoft に送るため、`minutes` が読み込み前に `ORT_DISABLE_TELEMETRY=1` を設定します。**送信が止まることを確認したのは WSL だけで、Windows では未確認です**(下の「Windows で通信を確かめる」)
 
 仕様は [docs/spec-minutes.md](docs/spec-minutes.md) にあります。
@@ -63,6 +63,37 @@ Python が動くようになったら、業務の音声を流す前に確かめ�
 - `transcript.md` では、相づちだけの発話(「えー」「はい」など)を省きます。質問への返事の「はい」も省くので、必要なら `drop_fillers = false` にしてください。画面と `transcript.jsonl` には残ります
 - 処理が追いつかないときは画面に警告が出ます。音声は捨てずに順番待ちになります
 
+## 会議後の清書
+
+会議中は速さのために小さいモデルを使います。音声を保存しておくと、会議のあとで大きいモデル(`large-v3-turbo`)で文字にし直せます。
+
+1. 会議の前に、設定のファイルに `save_audio = true` を書いて起動する(既定では音声を保存しないので、清書できません)
+2. `large-v3-turbo` を一度だけ取得する。ネットにつながらない PC では、下の「モデルの持ち込み」の手順で置く
+
+   ```
+   minutes fetch-model --model large-v3-turbo
+   ```
+
+3. 会議を「終了」で閉じてから、会議のフォルダを指定して実行する
+
+   ```
+   minutes refine <会議フォルダ> --config <設定のファイル>
+   ```
+
+   Windows の例:
+
+   ```powershell
+   .venv\Scripts\python -m minutes refine $env:USERPROFILE\minutes-data\20261201-100000 --config minutes.toml
+   ```
+
+- 同じフォルダに `transcript.refined.md` と `transcript.refined.jsonl` を作ります。形は会議中のものと同じです。元の `transcript.md` と `transcript.jsonl` は変えません
+- 用語の辞書、文を捨てる規則、相づちの省略、段落のまとめ方は、会議中と同じ設定を使います。捨てた文は `transcript.refined.jsonl` に `"dropped"` 付きで残ります
+- **成功すると、保存した音声(`self.wav`、`other.wav`、`audio.jsonl`)を消します。** 残すには `delete_audio_after_refine = false` にします
+- 次のときは音声を残し、理由を表示します:清書に失敗した / 会議が「終了」で閉じられていない / 清書の文字が会議中の記録の半分より少ない / ファイルを消せなかった
+- GPU がなければ CPU(int8)で動きます。自宅 PC の CPU(8 スレッド)では、話している時間の 2〜4 割の時間がかかりました(ノート PC では未確認)。メモリは約 1.7 GB 使います
+- 合成音声では small の会議中の記録より誤りが減りました。ただし**用語の辞書の効き目は small より弱く**、用語は会議中の記録のほうが正しいことがあります。元の `transcript.md` も見比べてください(測った結果は [docs/notes/spikes.md](docs/notes/spikes.md) の J)
+- この機能より前の版で保存した音声は、時刻の記録(`audio.jsonl`)がないので清書できません
+
 ## ネット接続なしで使う(モデルの持ち込み)
 
 最初の取得のあと、モデルはオフラインで動きます。使う PC で取得できないときは、別の PC から持ち込みます。
@@ -71,11 +102,12 @@ Python が動くようになったら、業務の音声を流す前に確かめ�
 
    ```
    minutes fetch-model --model small --out <持ち出し用のフォルダ>
+   minutes fetch-model --model large-v3-turbo --out <持ち出し用のフォルダ>    # 会議後の清書に使う
    ```
 
 2. できた `<持ち出し用のフォルダ>/<モデルのフォルダ>/` を、フォルダごと使う PC にコピーする
-3. `%USERPROFILE%\minutes-models\<モデルのフォルダ>\`(Linux は `~/minutes-models/<モデルのフォルダ>/`)に置く。別の場所に置くなら、設定の `model_path` にそのフォルダを指定する
-4. ネットワークを切って起動し、文字が出ることを確認する
+3. `%USERPROFILE%\minutes-models\<モデルのフォルダ>\`(Linux は `~/minutes-models/<モデルのフォルダ>/`)に置く。別の場所に置くなら、設定の `model_dir` に、モデルのフォルダを並べた親のフォルダを指定する(`model_path` は会議中のモデルだけに効き、清書には使わない)
+4. ネットワークを切って起動し、文字が出ることを確認する。清書を使うなら、業務以外の短い音声で `refine` も試す
 
 | `--model` に指定する名前 | モデルのフォルダ | 大きさの目安 |
 |---|---|---|
@@ -139,7 +171,9 @@ source_self = "server"
 | `model_dir` | `~/minutes-models` | モデルを置くフォルダ |
 | `model_path` | なし | 使うモデルのフォルダを直接指定する |
 | `save_dir` | `~/minutes-data` | 記録の保存先 |
-| `save_audio` | `false` | 音声も保存する |
+| `save_audio` | `false` | 音声も保存する。会議後の清書に要る |
+| `refine_model` | `"large-v3-turbo"` | 会議後の清書に使うモデル |
+| `delete_audio_after_refine` | `true` | 清書が成功したら、保存した音声を消す |
 | `source_self` | `"browser"` | `browser` / `server` / `off` |
 | `source_other` | `"system"` | `system` / `tab` / `off`。システムの音声が使えない環境では `tab` になる |
 | `port` | `8765` | ポート番号 |
@@ -201,7 +235,8 @@ minutes bench <音声ファイル> --reference <正解の文.txt> --device cpu -
 Windows では `minutes` の代わりに `.venv\Scripts\python -m minutes` を使います。
 
 - `--model` を省くと、`small`、`medium`、`large-v3-turbo`、kotoba-whisper v2.0 の 4 つを測ります。先に `fetch-model` で取得してください
-- 「処理時間 ÷ 音声の長さ」が 1 を超える組は、話し続けると遅れが積み上がります。2 人が同時に話すことと、Teams の負荷を考えて、余裕を見てください
+- `--mode refine` で、清書の方式(最大 30 秒ずつまとめる)を測ります。`--mode meeting --mode refine` で両方を比べられます。省くと会議中の方式です
+- 会議中の方式で、「処理時間 ÷ 音声の長さ」が 1 を超える組は、話し続けると遅れが積み上がります。2 人が同時に話すことと、Teams の負荷を考えて、余裕を見てください
 - `--reference` を指定すると文字の誤り率を出します。文字起こしの本文は表示も保存もしません
 - 会議と同じ条件に近づけるには、Teams の通話(業務以外)を動かしながら実行します
 
@@ -234,7 +269,7 @@ uv pip install -r requirements-dev.txt
 
 | 環境 | 状況 |
 |---|---|
-| WSL2 + GPU(Ubuntu 26.04) | 自動テストは成功(2026-12-01、221 件、Windows 専用の 1 件はスキップ)。ネットワークを切って起動し、合成音声を文字にして保存できた。通常の状態で合成音声を流して監視した約 100 秒間、サーバーの外向きの接続はなかった。Chrome での手動確認は未完了 |
+| WSL2 + GPU(Ubuntu 26.04) | 自動テストは成功(2026-12-26、257 件、Windows 専用の 1 件はスキップ)。ネットワークを切って起動し、合成音声を文字にして保存できた。通常の状態で合成音声を流して監視した約 100 秒間、サーバーの外向きの接続はなかった。会議後の清書は、合成音声の 30 分の記録で CPU だけで成功(2026-12-26)。Chrome での手動確認は未完了 |
 | Windows 11 の Python(自宅 PC) | 未確認(Smart App Control にブロックされ、起動できなかった) |
 | Windows 11 の業務用ノート | 未確認 |
 | Rocky Linux 9 | 未確認 |
