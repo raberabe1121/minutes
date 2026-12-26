@@ -61,7 +61,8 @@ def log():
 
 @pytest.fixture
 async def client(aiohttp_client, tmp_path, log):
-    app = server.create_app(Config(save_dir=tmp_path), Fake(), loud, lambda: FakeCapture(log))
+    app = server.create_app(Config(save_dir=tmp_path, save_audio=False, refine_after_meeting=False),
+                            Fake(), loud, lambda: FakeCapture(log))
     return await aiohttp_client(app)
 
 

@@ -44,9 +44,9 @@ class Config:
     model_dir: Path = field(default_factory=lambda: Path.home() / "minutes-models")
     model_path: Path | None = None
     save_dir: Path = field(default_factory=lambda: Path.home() / "minutes-data")
-    save_audio: bool = False
+    save_audio: bool = True                  # needed for refining, which then deletes it
     refine_model: str = "large-v3-turbo"     # for `minutes refine`, after the meeting
-    refine_after_meeting: bool = False       # run it by itself; needs save_audio
+    refine_after_meeting: bool = True        # run it by itself; needs save_audio
     delete_audio_after_refine: bool = True   # only when refining succeeded
     source_self: str = "browser"
     source_other: str = "system"
@@ -101,10 +101,13 @@ def load_config(path: Path | str | None) -> Config:
         value = values.get(key, low)
         if isinstance(value, bool) or not isinstance(value, (int, float)) or not low <= value <= high:
             raise ValueError(f"{key} must be from {low} to {high}: {value!r}")
-    for key in ("drop_fillers", "refine_after_meeting", "delete_audio_after_refine"):
+    for key in ("drop_fillers", "save_audio", "refine_after_meeting", "delete_audio_after_refine"):
         if not isinstance(values.get(key, True), bool):
             raise ValueError(f"{key} must be true or false: {values[key]!r}")
-    if values.get("refine_after_meeting") and not values.get("save_audio"):
+    # one alone settles both: no audio against the user's wish, and none that nothing deletes
+    values.setdefault("save_audio", values.get("refine_after_meeting", True))
+    values.setdefault("refine_after_meeting", values["save_audio"])
+    if values["refine_after_meeting"] and not values["save_audio"]:
         raise ValueError("refine_after_meeting needs save_audio = true")
     return Config(**values)
 

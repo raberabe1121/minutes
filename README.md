@@ -7,7 +7,7 @@
 - 同じ PC のほかのプログラムや利用者は接続できます。ほかの人と共有する PC では使わないでください
 - 文字起こしの画面を、ブラウザの翻訳機能や拡張機能で読み取らせないでください(本文が外に送られることがあります)。画面には翻訳しない指定を入れています
 - 記録の保存先(`save_dir`)には、OneDrive などで同期されるフォルダを指定しないでください
-- 音声そのものは、既定では保存しません。会議後の清書のために保存した音声は、清書が成功すると消します
+- **会議の音声を、会議後の清書のために `save_dir` に保存します(既定)。** 清書が成功すると消しますが、失敗したときや途中で止めたときは残ります。大きさは 1 時間で最大約 230 MB です。保存しないようにするには、設定に `save_audio = false` と書きます(清書もしなくなります)
 - 依存ライブラリのテレメトリは止めています。特に ONNX Runtime は、何もしないと起動時に端末とプロセスの情報を Microsoft に送るため、`minutes` が読み込み前に `ORT_DISABLE_TELEMETRY=1` を設定します。**送信が止まることを確認したのは WSL だけで、Windows では未確認です**(下の「Windows で通信を確かめる」)
 
 仕様は [docs/spec-minutes.md](docs/spec-minutes.md) にあります。
@@ -35,7 +35,7 @@ uv pip install --no-deps -e .
 ### モデルの取得と起動
 
 ```powershell
-.venv\Scripts\python -m minutes fetch-model --model small
+.venv\Scripts\python -m minutes fetch-model
 .venv\Scripts\python -m minutes serve
 ```
 
@@ -65,39 +65,33 @@ Python が動くようになったら、業務の音声を流す前に確かめ�
 
 ## 会議後の清書
 
-会議中は速さのために小さいモデルを使います。音声を保存しておくと、会議のあとで大きいモデル(`large-v3-turbo`)で文字にし直せます。
+会議中は速さのために小さいモデルを使います。「終了」を押すと、残りの文字起こしが済んだあと、大きいモデル(`large-v3-turbo`)で自動的に文字にし直します。設定は要りません。そのために会議の音声を保存し、清書が成功すると消します。
 
-1. 会議の前に、設定のファイルに `save_audio = true` を書いて起動する(既定では音声を保存しないので、清書できません)
-2. `large-v3-turbo` を一度だけ取得する。ネットにつながらない PC では、下の「モデルの持ち込み」の手順で置く
+- `large-v3-turbo` が要ります。モデル名を指定しない `minutes fetch-model` で、会議中のモデルと一緒に取得します。ネットにつながらない PC では、下の「モデルの持ち込み」の手順で置きます
+- 進み具合と結果は画面に出ます。画面を閉じても清書は続きますが、**サーバーは終わるまで動かしておいてください**。途中で止めると清書はできず、音声は残ります。そのときは下の `minutes refine` で実行します
+- 清書中に次の会議を始めると、会議中の文字起こしを遅らせないように清書を止め、その会議のあとに初めからやり直します。会議が続くと、清書は最後の会議のあとになります
+- 清書のモデルがないと、起動時にエラーになります。清書しないなら `refine_after_meeting = false` にします
 
-   ```
-   minutes fetch-model --model large-v3-turbo
-   ```
+### 音声を保存しない、または手動で清書する
 
-3. 会議を「終了」で閉じてから、会議のフォルダを指定して実行する
+| 設定に書く内容 | 音声の保存 | 自動の清書 |
+|---|---|---|
+| なし(既定) | する(清書が成功すると消す) | する |
+| `save_audio = false` | **しない** | しない |
+| `refine_after_meeting = false` | しない | しない |
+| `save_audio = true` と `refine_after_meeting = false` | する(`refine` を実行するまで残る) | しない |
 
-   ```
-   minutes refine <会議フォルダ> --config <設定のファイル>
-   ```
+手動で清書するときや、自動の清書をやり直すときは、会議のフォルダを指定します。
 
-   Windows の例:
-
-   ```powershell
-   .venv\Scripts\python -m minutes refine $env:USERPROFILE\minutes-data\20261201-100000 --config minutes.toml
-   ```
-
-### 「終了」のあとに自動で清書する
-
-設定に次の 2 行を書くと、「終了」を押して残りの文字起こしが済んだあと、自動で清書を始めます(既定は手動)。
-
-```toml
-save_audio = true
-refine_after_meeting = true
+```
+minutes refine <会議フォルダ> --config <設定のファイル>
 ```
 
-- 進み具合と結果は画面に出ます。画面を閉じても清書は続きますが、**サーバーは終わるまで動かしておいてください**。途中で止めると清書はできず、音声は残ります。そのときは上の `minutes refine` で実行します
-- 清書中に次の会議を始めると、会議中の文字起こしを遅らせないように清書を止め、その会議のあとに初めからやり直します。会議が続くと、清書は最後の会議のあとになります
-- 清書のモデルがないと、起動時にエラーになります
+Windows の例:
+
+```powershell
+.venv\Scripts\python -m minutes refine $env:USERPROFILE\minutes-data\20261201-100000 --config minutes.toml
+```
 
 ### 清書の結果と音声
 
@@ -141,7 +135,7 @@ refine_after_meeting = true
 uv venv --python 3.12
 uv pip install -r requirements.txt -r requirements-gpu.txt
 uv pip install --no-deps -e .
-.venv/bin/minutes fetch-model          # GPU があれば large-v3-turbo
+.venv/bin/minutes fetch-model          # GPU があれば large-v3-turbo だけ
 .venv/bin/minutes serve
 ```
 
@@ -158,7 +152,7 @@ sudo dnf install python3.12 pulseaudio-utils    # pulseaudio-utils は「シス�
 python3.12 -m venv .venv
 .venv/bin/pip install -r requirements.txt
 .venv/bin/pip install --no-deps -e .
-.venv/bin/minutes fetch-model --model small
+.venv/bin/minutes fetch-model
 .venv/bin/minutes serve
 ```
 
@@ -186,8 +180,8 @@ source_self = "server"
 | `model_dir` | `~/minutes-models` | モデルを置くフォルダ |
 | `model_path` | なし | 使うモデルのフォルダを直接指定する |
 | `save_dir` | `~/minutes-data` | 記録の保存先 |
-| `save_audio` | `false` | 音声も保存する。会議後の清書に要る |
-| `refine_after_meeting` | `false` | 「終了」のあとに自動で清書する。`save_audio = true` が要る |
+| `save_audio` | `true` | 音声も保存する。会議後の清書に要る。省くと `refine_after_meeting` と同じ |
+| `refine_after_meeting` | `true` | 「終了」のあとに自動で清書する。省くと `save_audio` と同じ |
 | `refine_model` | `"large-v3-turbo"` | 会議後の清書に使うモデル |
 | `delete_audio_after_refine` | `true` | 清書が成功したら、保存した音声を消す |
 | `source_self` | `"browser"` | `browser` / `server` / `off` |
@@ -237,7 +231,7 @@ terms = ["脆弱性", "OpenSSL", "原価率", "利益率", "有給休暇", "確�
 Select-String -Path transcript.jsonl -Pattern '"dropped"' -Encoding utf8
 ```
 
-次のものは文字にならないため、`transcript.jsonl` にも残りません:区切り(VAD)が声ではないと判断した音と、faster-whisper の内部で飛ばした区間(`no_speech_prob` が 0.6 を超え、かつ自信が低いもの)。確かめるのに音声も要るときは `save_audio = true` にします。
+次のものは文字にならないため、`transcript.jsonl` にも残りません:区切り(VAD)が声ではないと判断した音と、faster-whisper の内部で飛ばした区間(`no_speech_prob` が 0.6 を超え、かつ自信が低いもの)。確かめるのに音声も要るときは `delete_audio_after_refine = false` にします。
 
 - 実際にそう言った場合(会議の中の「ご視聴ありがとうございました」や、英語だけの発言)も捨てます
 - 作り話の文をすべて防げるわけではありません。測った結果は [docs/notes/spikes.md](docs/notes/spikes.md) の I にあります
@@ -285,7 +279,7 @@ uv pip install -r requirements-dev.txt
 
 | 環境 | 状況 |
 |---|---|
-| WSL2 + GPU(Ubuntu 26.04) | 自動テストは成功(2026-12-26、271 件、Windows 専用の 1 件はスキップ)。ネットワークを切って起動し、合成音声を文字にして保存できた。通常の状態で合成音声を流して監視した約 100 秒間、サーバーの外向きの接続はなかった。会議後の清書は、合成音声の 30 分の記録で CPU だけで成功(2026-12-26)。Chrome での手動確認は未完了 |
+| WSL2 + GPU(Ubuntu 26.04) | 自動テストは成功(2026-12-26、280 件、Windows 専用の 1 件はスキップ)。ネットワークを切って起動し、合成音声を文字にして保存できた。通常の状態で合成音声を流して監視した約 100 秒間、サーバーの外向きの接続はなかった。会議後の清書は、合成音声の 30 分の記録で CPU だけで成功(2026-12-26)。Chrome での手動確認は未完了 |
 | Windows 11 の Python(自宅 PC) | 未確認(Smart App Control にブロックされ、起動できなかった) |
 | Windows 11 の業務用ノート | 未確認 |
 | Rocky Linux 9 | 未確認 |

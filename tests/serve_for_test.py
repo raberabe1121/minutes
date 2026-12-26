@@ -24,5 +24,6 @@ def loud():
 
 
 if __name__ == "__main__":
-    config = Config(save_dir=Path(sys.argv[1]), port=int(sys.argv[2]))
+    config = Config(save_dir=Path(sys.argv[1]), port=int(sys.argv[2]),
+                    save_audio=False, refine_after_meeting=False)
     server.run(server.create_app(config, Fake(), loud, no_capture), config)
