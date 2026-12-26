@@ -9,6 +9,7 @@ import numpy as np
 from aiohttp import WSCloseCode, WSMsgType, web
 
 from minutes import capture
+from minutes.autorefine import AutoRefine, refine_command
 from minutes.pipeline import Pipeline
 from minutes.session import CHANNELS, Session
 from minutes.vad import SileroSpeechProb
@@ -63,7 +64,7 @@ class _Client:
 class _Meetings:
     """The single session and the client that owns the open meeting."""
 
-    def __init__(self, config, transcriber, speech_prob_factory, capture_factory):
+    def __init__(self, config, transcriber, speech_prob_factory, capture_factory, command):
         self.config = config
         self.capture_factory = capture_factory
         self.captures = []
@@ -78,10 +79,15 @@ class _Meetings:
             on_error=lambda message: self._to_owner(
                 {"type": "error", "code": "transcribe", "message": message}))
         self.session = Session(config, self.pipeline, self._to_owner, speech_prob_factory)
+        self.refiner = AutoRefine(command, self._to_all) if config.refine_after_meeting else None
 
     def _to_owner(self, message):
         if self.owner is not None:
             self.owner.send(message)
+
+    def _to_all(self, message):
+        for client in self.clients:  # the page that held the meeting may be closed
+            client.send(message)
 
     def _lagging(self, active):
         self._to_owner({"type": "warning", "code": "lagging", "active": active, "channel": None,
@@ -156,10 +162,17 @@ class _Meetings:
 
     def end(self):
         self.stop_captures()
-        task = asyncio.create_task(self.session.end())
+        task = asyncio.create_task(self._end())
         self.tasks.add(task)
         task.add_done_callback(self.tasks.discard)
         return task
+
+    async def _end(self):
+        folder = await self.session.end()
+        if self.refiner is not None and self.session.state == "idle":
+            self.refiner.release()
+            if folder is not None:
+                self.refiner.add(folder)
 
     def command(self, client, text):
         try:
@@ -200,6 +213,8 @@ class _Meetings:
         except OSError as error:
             log.exception("could not start")
             return client.error("save", f"保存先を作れません: {error}")
+        if self.refiner is not None:
+            self.refiner.hold()
         if not self.start_captures():
             self.end()
 
@@ -237,6 +252,8 @@ async def _websocket(request):
     meetings.clients.add(client)
     client.send(meetings.devices())
     client.send(meetings.session.status())
+    if meetings.refiner is not None and meetings.refiner.last is not None:
+        client.send(meetings.refiner.last)
     try:
         async for message in ws:
             if message.type == WSMsgType.TEXT:
@@ -275,13 +292,15 @@ async def _shutdown(app):
 
 
 async def _cleanup(app):
+    if app[MEETINGS].refiner is not None:
+        await app[MEETINGS].refiner.close()
     app[MEETINGS].pipeline.close()
 
 
 def create_app(config, transcriber, speech_prob_factory=SileroSpeechProb,
-               capture_factory=capture.create) -> web.Application:
+               capture_factory=capture.create, command=refine_command(None)) -> web.Application:
     app = web.Application(middlewares=[_local_only])
-    app[MEETINGS] = _Meetings(config, transcriber, speech_prob_factory, capture_factory)
+    app[MEETINGS] = _Meetings(config, transcriber, speech_prob_factory, capture_factory, command)
     app.router.add_get("/ws", _websocket)
     app.router.add_get("/", _index)
     app.router.add_static("/static/", WEB)
@@ -296,12 +315,12 @@ def run(app, config) -> None:
     web.run_app(app, host=HOST, port=config.port, print=None)
 
 
-def serve(config, has_cuda: bool) -> None:
+def serve(config, has_cuda: bool, config_path=None) -> None:
     from minutes.transcribe import Transcriber
 
     transcriber = Transcriber(config, has_cuda)
     log.info("%s / %s / %s / CPU スレッド %d", transcriber.device, transcriber.model,
              transcriber.compute_type, config.cpu_threads)
-    app = create_app(config, transcriber)
+    app = create_app(config, transcriber, command=refine_command(config_path))
     log.info("ブラウザで http://%s:%d を開いてください(終了は Ctrl+C)", HOST, config.port)
     run(app, config)

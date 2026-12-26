@@ -96,3 +96,8 @@ receive({ ...idle, state: "running" });
 result("self", 1, 2, "a");
 result("self", 2, 3, "b");
 assert.strictEqual($("log").children.length, 2);
+
+// refining after a meeting, also while the next one is already open
+receive({ type: "refine", state: "running", message: "清書しています" });
+assert.strictEqual($("refine").textContent, "清書しています");
+assert.strictEqual($("refine").hidden, false);

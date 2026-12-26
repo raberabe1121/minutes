@@ -112,6 +112,8 @@ function receive(message) {
     showDevices(message);
   } else if (message.type === "warning" && message.code === "source_lost") {
     show("lost", message.message);
+  } else if (message.type === "refine") {
+    show("refine", message.message);
   } else if (message.type === "error") {
     show("error", message.message);
   }

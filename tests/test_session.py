@@ -1,3 +1,4 @@
+import asyncio
 import json
 
 import numpy as np
@@ -139,3 +140,15 @@ async def test_tick_does_nothing_unless_running(parts):
     session.pause()
     session.tick(T0 + 100)
     await session.end()
+
+
+async def test_end_gives_the_folder_unless_the_program_is_stopping(parts):
+    session, events, config = parts
+    session.start()
+    assert await session.end() == next(config.save_dir.iterdir())
+    session.start()
+    session.feed("self", tone(1), T0)
+    ending = asyncio.create_task(session.end())
+    await asyncio.sleep(0)
+    session.abort()
+    assert await ending is None  # some audio was never transcribed; nothing must start now

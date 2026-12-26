@@ -26,13 +26,16 @@ def _has_model(config: cfg.Config, has_cuda: bool) -> bool:
     return False
 
 
-def _serve(config: cfg.Config) -> int:
+def _serve(config: cfg.Config, config_path: Path | None) -> int:
     has_cuda = config.device != "cpu" and cfg.probe_cuda()
     if not _has_model(config, has_cuda):
         return 2
-    from minutes import server
+    from minutes import refine, server
 
-    server.serve(config, has_cuda)
+    # better now than after a meeting
+    if config.refine_after_meeting and not _has_model(refine.model_config(config), has_cuda):
+        return 2
+    server.serve(config, has_cuda, config_path)
     return 0
 
 
@@ -104,7 +107,7 @@ def main(argv: list[str] | None = None) -> int:
     apply_offline_env(offline=args.command != "fetch-model")
     config = cfg.load_config(args.config)
     if args.command == "serve":
-        return _serve(config)
+        return _serve(config, args.config)
     if args.command == "refine":
         return _refine(config, args.folder)
     if args.command == "bench":

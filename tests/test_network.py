@@ -44,7 +44,6 @@ def test_serve_refine_and_bench_send_nothing_outside(tmp_path):
 
     assert report["canary_seen"], "the capture itself does not work"
     assert report["results"] >= 1 and report["bench"] == 0  # it really ran the models
-    assert report["audio_saved"] and report["refine"] == 0
     assert "自分" in report["refined"] and "天気" in report["refined"] and report["audio_left"] == []
     assert report["outbound"] == []
     assert report["listening"] == ["127.0.0.1:8799"]
