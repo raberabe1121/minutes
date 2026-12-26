@@ -1,4 +1,6 @@
 """faster-whisper, loaded from a local folder only."""
+from types import SimpleNamespace
+
 import numpy as np
 
 from minutes import config as cfg
@@ -20,6 +22,27 @@ def split_segments(segments, config: cfg.Config) -> Transcript:
     return Transcript("".join(kept), dropped)
 
 
+def split_by_part(segments, bounds, config: cfg.Config) -> list[Transcript]:
+    """One result for each part (start, end) of the audio, in seconds.
+
+    The model often writes several utterances as one segment, so the words are what is
+    assigned. The rules then see each part by itself, as they do during a meeting.
+    """
+    found = [[] for _ in bounds]
+    for segment in segments:
+        texts = {}
+        for word in segment.words or [SimpleNamespace(
+                word=segment.text, start=segment.start, end=segment.end)]:
+            middle = (word.start + word.end) / 2
+            part = min(range(len(bounds)),
+                       key=lambda i: max(bounds[i][0] - middle, middle - bounds[i][1], 0))
+            texts[part] = texts.get(part, "") + word.word
+        for part, text in texts.items():
+            found[part].append(SimpleNamespace(text=text, no_speech_prob=segment.no_speech_prob,
+                                               avg_logprob=segment.avg_logprob))
+    return [split_segments(part, config) for part in found]
+
+
 class Transcriber:
     def __init__(self, config: cfg.Config, has_cuda: bool):
         from faster_whisper import WhisperModel
@@ -34,6 +57,13 @@ class Transcriber:
                                      cpu_threads=config.cpu_threads, local_files_only=True)
 
     def transcribe(self, pcm: np.ndarray) -> Transcript:
+        return split_segments(self._segments(pcm), self._config)
+
+    def transcribe_parts(self, pcm: np.ndarray, bounds) -> list[Transcript]:
+        """Several utterances at once; bounds are their (start, end) in seconds."""
+        return split_by_part(self._segments(pcm, words=True), bounds, self._config)
+
+    def _segments(self, pcm, words=False):
         config = self._config
         silence = config.hallucination_silence_threshold or None
         segments, _ = self._whisper.transcribe(
@@ -42,8 +72,8 @@ class Transcriber:
             beam_size=config.beam_size, chunk_length=config.chunk_length,
             hotwords=", ".join(config.terms) or None,
             # the silence threshold only works with word timestamps, which cost extra time
-            word_timestamps=silence is not None, hallucination_silence_threshold=silence,
+            word_timestamps=words or silence is not None, hallucination_silence_threshold=silence,
             # no_speech_prob stays near 0 on pure noise with large-v3-turbo, which then invents
             # a stock sentence. Cutting non-speech first is what keeps that out of the record.
             vad_filter=True)
-        return split_segments(segments, config)
+        return segments

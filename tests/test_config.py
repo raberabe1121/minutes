@@ -178,3 +178,15 @@ def test_glossary_and_filter_settings(tmp_path):
 def test_bad_filter_settings_are_rejected(tmp_path, line):
     with pytest.raises(ValueError):
         cfg.load_config(write(tmp_path, line + "\n"))
+
+
+def test_refine_settings(tmp_path):
+    c = cfg.Config()
+    assert (c.refine_model, c.delete_audio_after_refine) == ("large-v3-turbo", True)
+    c = cfg.load_config(write(tmp_path, "delete_audio_after_refine = false\n"))
+    assert c.delete_audio_after_refine is False
+
+
+def test_whether_to_delete_the_audio_must_be_clear(tmp_path):
+    with pytest.raises(ValueError, match="delete_audio_after_refine"):
+        cfg.load_config(write(tmp_path, 'delete_audio_after_refine = "false"\n'))

@@ -45,6 +45,8 @@ class Config:
     model_path: Path | None = None
     save_dir: Path = field(default_factory=lambda: Path.home() / "minutes-data")
     save_audio: bool = False
+    refine_model: str = "large-v3-turbo"     # for `minutes refine`, after the meeting
+    delete_audio_after_refine: bool = True   # only when refining succeeded
     source_self: str = "browser"
     source_other: str = "system"
     port: int = 8765
@@ -98,8 +100,9 @@ def load_config(path: Path | str | None) -> Config:
         value = values.get(key, low)
         if isinstance(value, bool) or not isinstance(value, (int, float)) or not low <= value <= high:
             raise ValueError(f"{key} must be from {low} to {high}: {value!r}")
-    if not isinstance(values.get("drop_fillers", True), bool):
-        raise ValueError(f"drop_fillers must be true or false: {values['drop_fillers']!r}")
+    for key in ("drop_fillers", "delete_audio_after_refine"):
+        if not isinstance(values.get(key, True), bool):
+            raise ValueError(f"{key} must be true or false: {values[key]!r}")
     return Config(**values)
 
 
