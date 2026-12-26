@@ -127,11 +127,13 @@ def test_bench_command(tmp_path, monkeypatch, capsys):
     assert "medium" in capsys.readouterr().out
 
 
-def test_reference_text_matches_the_synthesized_sentences():
+@pytest.mark.parametrize("name, start", [("bench60", "$bench = @("), ("terms", "$terms = @("),
+                                         ("long", "Write-Speech 'long.wav' @(")])
+def test_reference_text_matches_the_synthesized_sentences(name, start):
     script = (Path(__file__).parents[1] / "scripts" / "make_test_audio.ps1").read_text("utf-8-sig")
-    block = script.split("$bench = @(")[1].split(")\n")[0]
-    reference = (FIXTURES / "bench60.txt").read_text("utf-8")
-    assert reference.split() == re.findall(r"'([^']+)'", block)
+    block = script.split(start)[1].split(")", 1)[0]
+    reference = (FIXTURES / f"{name}.txt").read_text("utf-8")
+    assert reference.splitlines() == re.findall(r"'([^']+)'", block)
 
 
 @pytest.mark.model
@@ -222,3 +224,42 @@ def test_bench_command_takes_beam_and_chunk_length(tmp_path, monkeypatch):
     __main__.main(["bench", "a.wav", "--model", "small", "--device", "cpu", "--threads", "1",
                    "--beam", "1", "--beam", "5", "--chunk-length", "15"])
     assert [(c.beam_size, c.chunk_length) for c in seen["combos"]] == [(1, 15), (5, 15)]
+
+
+class FakeRefiner(FakeTranscriber):
+    def transcribe_parts(self, pcm, bounds):
+        self.calls += 1
+        return [Transcript("うえ") for _ in bounds]
+
+
+def test_refine_mode_transcribes_several_utterances_at_once(tmp_path):
+    FakeTranscriber.configs = []
+    combo = bench.Combo("large-v3-turbo", "int8", "cpu", 1, mode="refine")
+    row = bench.measure(two_utterances(tmp_path), combo, "うえうえ", cfg.Config(), FakeRefiner, loud)
+    assert (row.mode, row.utterances, row.cer, row.error) == ("refine", 2, 0.0, None)
+    assert "清書" in bench.format_table([row])
+
+
+def test_modes_are_combined_with_the_models_given():
+    combos = bench.make_combos(["small", "medium"], "cpu", [1], cfg.Config(), modes=["meeting", "refine"])
+    assert [(c.model, c.mode) for c in combos] == [
+        ("small", "meeting"), ("small", "refine"), ("medium", "meeting"), ("medium", "refine")]
+
+
+def test_refine_mode_alone_measures_the_refine_model():
+    [combo] = bench.make_combos([], "cpu", [1], cfg.Config(), modes=["refine"])
+    assert (combo.model, combo.mode) == ("large-v3-turbo", "refine")
+
+
+def test_bench_command_takes_modes(tmp_path, monkeypatch):
+    seen = {}
+
+    def fake(audio, combos, reference, config):
+        seen["combos"] = combos
+        return [bench.BenchRow(c.model, c.compute_type, c.device, c.threads) for c in combos]
+
+    monkeypatch.setattr(bench, "run_bench", fake)
+    monkeypatch.setattr(__main__, "apply_offline_env", lambda offline=True: None)
+    __main__.main(["bench", "a.wav", "--model", "small", "--device", "cpu", "--threads", "1",
+                   "--mode", "meeting", "--mode", "refine"])
+    assert [c.mode for c in seen["combos"]] == ["meeting", "refine"]

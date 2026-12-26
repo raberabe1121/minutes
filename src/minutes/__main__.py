@@ -70,7 +70,7 @@ def _bench(config: cfg.Config, args) -> int:
     reference = args.reference.read_text("utf-8-sig") if args.reference else None
     if args.chunk_length:
         config = replace(config, chunk_length=args.chunk_length)
-    combos = bench.make_combos(args.model, device, args.threads, config, args.beam)
+    combos = bench.make_combos(args.model, device, args.threads, config, args.beam, args.mode)
     rows = bench.run_bench(args.audio, combos, reference, config)
     print(bench.format_table(rows))
     return 1 if all(row.error for row in rows) else 0
@@ -89,6 +89,8 @@ def main(argv: list[str] | None = None) -> int:
     bench.add_argument("audio", type=Path)
     bench.add_argument("--model", action="append", metavar="名前[:計算型]",
                        help="何度でも指定できる。省くと候補のすべて")
+    bench.add_argument("--mode", action="append", choices=("meeting", "refine"),
+                       help="会議中の方式(発話ごと)か、清書の方式(最大 30 秒ずつ)。何度でも指定できる")
     bench.add_argument("--device", choices=("cpu", "cuda"))
     bench.add_argument("--threads", action="append", type=int, help="何度でも指定できる")
     bench.add_argument("--beam", action="append", type=int, help="探索の幅。何度でも指定できる")
