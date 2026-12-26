@@ -34,6 +34,8 @@ def _serve(config: cfg.Config, config_path: Path | None) -> int:
 
     # better now than after a meeting
     if config.refine_after_meeting and not _has_model(refine.model_config(config), has_cuda):
+        print("このモデルは会議後の清書に使います。清書しないなら、設定に refine_after_meeting = false と書いてください"
+              "(音声も保存しなくなります)。", file=sys.stderr)
         return 2
     server.serve(config, has_cuda, config_path)
     return 0
@@ -113,10 +115,15 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "bench":
         return _bench(config, args)
 
-    model = args.model or cfg.resolve_model(config, config.device != "cpu" and cfg.probe_cuda())[1]
-    folder = cfg.model_folder(args.out or config.model_dir, model)
-    _download(model, folder)
-    print(f"保存しました: {folder}")
+    models = [args.model]
+    if not args.model:  # all that serve needs
+        models = [cfg.resolve_model(config, config.device != "cpu" and cfg.probe_cuda())[1]]
+        if config.refine_after_meeting and config.refine_model not in models:
+            models.append(config.refine_model)
+    for model in models:
+        folder = cfg.model_folder(args.out or config.model_dir, model)
+        _download(model, folder)
+        print(f"保存しました: {folder}")
     return 0
 
 

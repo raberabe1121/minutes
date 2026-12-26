@@ -14,7 +14,8 @@ FILES = ["/", "/static/app.js", "/static/worklet.js", "/static/style.css"]
 
 @pytest.fixture
 async def client(aiohttp_client, tmp_path):
-    return await aiohttp_client(server.create_app(Config(save_dir=tmp_path), Fake(), loud, no_capture))
+    return await aiohttp_client(server.create_app(
+        Config(save_dir=tmp_path, save_audio=False, refine_after_meeting=False), Fake(), loud, no_capture))
 
 
 @pytest.mark.parametrize("path", FILES)

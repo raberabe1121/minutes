@@ -136,7 +136,7 @@ async def meeting(ws, end=True):
 
 
 async def test_ending_a_meeting_starts_refining_and_the_page_is_told(client, tmp_path):
-    client = await client(DONE, refine_after_meeting=True)
+    client = await client(DONE)
     ws = await connect(client)
     await meeting(ws)
     await until(ws, "refine", state="done")
@@ -146,8 +146,8 @@ async def test_ending_a_meeting_starts_refining_and_the_page_is_told(client, tmp
     await until(again, "refine", state="done")
 
 
-async def test_nothing_is_refined_by_default(client, tmp_path):
-    ws = await connect(await client(DONE))
+async def test_nothing_is_refined_when_switched_off(client, tmp_path):
+    ws = await connect(await client(DONE, refine_after_meeting=False))
     await meeting(ws)
     await until(ws, "status", state="idle")
     await asyncio.sleep(0.3)
@@ -174,11 +174,21 @@ def toml(tmp_path, text):
     return path
 
 
-def test_setting_is_off_and_needs_saved_audio(tmp_path):
-    assert cfg.Config().refine_after_meeting is False
+@pytest.mark.parametrize("text, audio, refine", [
+    ("", True, True),
+    ("save_audio = false", False, False),             # who keeps no audio is not surprised
+    ("refine_after_meeting = false", False, False),   # audio that nothing deletes must be asked for
+    ("save_audio = true\nrefine_after_meeting = false", True, False),
+    ("save_audio = true", True, True),
+    ("refine_after_meeting = true", True, True)])
+def test_saving_audio_and_refining_go_together_unless_both_are_set(tmp_path, text, audio, refine):
+    config = cfg.load_config(toml(tmp_path, text + "\n"))
+    assert (config.save_audio, config.refine_after_meeting) == (audio, refine)
+
+
+def test_refining_without_audio_is_refused(tmp_path):
     with pytest.raises(ValueError, match="save_audio"):
-        cfg.load_config(toml(tmp_path, "refine_after_meeting = true\n"))
-    assert cfg.load_config(toml(tmp_path, "refine_after_meeting = true\nsave_audio = true\n")).refine_after_meeting
+        cfg.load_config(toml(tmp_path, "refine_after_meeting = true\nsave_audio = false\n"))
     with pytest.raises(ValueError, match="refine_after_meeting"):
         cfg.load_config(toml(tmp_path, 'refine_after_meeting = "yes"\nsave_audio = true\n'))
 
@@ -196,4 +206,5 @@ def test_serve_checks_the_refine_model_before_a_meeting(tmp_path, monkeypatch, c
     if has_refine_model:
         assert code == 0 and served[0][2] == path
     else:
-        assert code == 2 and not served and "large-v3-turbo" in capsys.readouterr().err
+        assert code == 2 and not served and "large-v3-turbo" in (err := capsys.readouterr().err)
+        assert "refine_after_meeting = false" in err  # how to go on without it

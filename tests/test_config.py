@@ -38,7 +38,7 @@ def test_defaults():
     assert c.model_dir == Path.home() / "minutes-models"
     assert c.model_path is None
     assert c.save_dir == Path.home() / "minutes-data"
-    assert c.save_audio is False
+    assert (c.save_audio, c.refine_after_meeting, c.delete_audio_after_refine) == (True, True, True)
     assert c.port == 8765
     assert (c.close_silence_sec, c.padding_sec, c.min_speech_sec, c.max_utterance_sec) == (0.6, 0.2, 0.3, 15.0)
     assert (c.warn_on_sec, c.warn_off_sec) == (30.0, 10.0)
@@ -190,3 +190,16 @@ def test_refine_settings(tmp_path):
 def test_whether_to_delete_the_audio_must_be_clear(tmp_path):
     with pytest.raises(ValueError, match="delete_audio_after_refine"):
         cfg.load_config(write(tmp_path, 'delete_audio_after_refine = "false"\n'))
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("", ["small", "large-v3-turbo"]),
+    ('model = "large-v3-turbo"', ["large-v3-turbo"]),
+    ("refine_after_meeting = false", ["small"])])
+def test_fetch_model_without_a_name_gets_all_that_serve_needs(tmp_path, monkeypatch, text, expected):
+    fetched = []
+    monkeypatch.setattr(cli, "apply_offline_env", lambda offline=True: None)
+    monkeypatch.setattr(cli, "_download", lambda model, folder: fetched.append(model))
+    monkeypatch.setattr(cfg, "probe_cuda", lambda: False)
+    assert cli.main(["fetch-model", "--config", str(write(tmp_path, text + "\n"))]) == 0
+    assert fetched == expected

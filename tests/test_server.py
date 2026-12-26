@@ -37,7 +37,8 @@ def transcriber():
 
 @pytest.fixture
 async def client(aiohttp_client, tmp_path, transcriber):
-    return await aiohttp_client(server.create_app(Config(save_dir=tmp_path), transcriber, loud, no_capture))
+    return await aiohttp_client(server.create_app(
+        Config(save_dir=tmp_path, save_audio=False, refine_after_meeting=False), transcriber, loud, no_capture))
 
 
 def origin(client):

@@ -321,6 +321,10 @@ def serve(config, has_cuda: bool, config_path=None) -> None:
     transcriber = Transcriber(config, has_cuda)
     log.info("%s / %s / %s / CPU スレッド %d", transcriber.device, transcriber.model,
              transcriber.compute_type, config.cpu_threads)
+    if config.save_audio:
+        log.info("会議の音声を保存します: %s(%s)", config.save_dir,
+                 "清書が成功すると消します" if config.refine_after_meeting and config.delete_audio_after_refine
+                 else "自動では消しません")
     app = create_app(config, transcriber, command=refine_command(config_path))
     log.info("ブラウザで http://%s:%d を開いてください(終了は Ctrl+C)", HOST, config.port)
     run(app, config)
