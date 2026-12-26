@@ -1,10 +1,10 @@
-"""Run the real `minutes serve` and `minutes bench` where every outbound packet can be seen.
+"""Run the real `minutes serve`, `minutes refine` and `minutes bench` where every outbound packet can be seen.
 
 Must be started inside `unshare -rn` (see test_network.py): a network namespace of its own,
 with no way out. A dummy interface takes the default route, so an attempt to reach anything
 outside still sends packets, which are captured here, also when native code sends them.
 
-usage: netns_check.py FOLDER MODEL_DIR AUDIO    (the report is written to FOLDER/report.json)
+usage: netns_check.py FOLDER MODEL_DIR AUDIO REFINE_MODEL    (the report is written to FOLDER/report.json)
 """
 import asyncio
 import json
@@ -99,7 +99,7 @@ async def meeting(audio):
     return results
 
 
-def main(folder, model_dir, audio):
+def main(folder, model_dir, audio, refine_model):
     set_up_network()
     capture = Capture()
     probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -107,7 +107,8 @@ def main(folder, model_dir, audio):
 
     config = folder / "config.toml"
     config.write_text(f'model = "small"\nport = {PORT}\n'
-                      f'model_dir = "{model_dir}"\nsave_dir = "{folder / "meetings"}"\n')
+                      f'model_dir = "{model_dir}"\nsave_dir = "{folder / "meetings"}"\n'
+                      f'save_audio = true\nrefine_model = "{refine_model}"\n')
     command = [sys.executable, "-m", "minutes"]
     report = {}
     with open(folder / "server.log", "w") as log:
@@ -119,6 +120,13 @@ def main(folder, model_dir, audio):
         finally:
             server.send_signal(signal.SIGINT)
             server.wait(30)
+    [meeting_folder] = (folder / "meetings").iterdir()
+    report["audio_saved"] = (meeting_folder / "self.wav").is_file()
+    refine = subprocess.run([*command, "refine", str(meeting_folder), "--config", str(config)],
+                            capture_output=True, text=True, timeout=200)
+    report["refine"] = refine.returncode
+    report["refined"] = (meeting_folder / "transcript.refined.md").read_text("utf-8")
+    report["audio_left"] = [p.name for p in meeting_folder.glob("*.wav")]
     bench = subprocess.run([*command, "bench", audio, "--config", str(config), "--model", "small",
                             "--device", "cpu"], capture_output=True, text=True, timeout=200)
     report["bench"] = bench.returncode
@@ -129,4 +137,4 @@ def main(folder, model_dir, audio):
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]), sys.argv[2], sys.argv[3])
+    main(Path(sys.argv[1]), sys.argv[2], sys.argv[3], sys.argv[4])
