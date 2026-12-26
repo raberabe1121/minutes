@@ -10,7 +10,7 @@ FRAME = 512          # samples per Silero step (32 ms)
 _CONTEXT = 64
 _START = 0.5         # probability that opens an utterance
 _END = 0.35          # below this a frame counts as silence
-_GAP_SEC = 1.0       # a jump in capture time larger than this ends the utterance
+GAP_SEC = 1.0       # a jump in capture time larger than this ends the utterance
 
 
 @dataclass
@@ -79,7 +79,7 @@ class Segmenter:
         """captured_at is the time of the first sample of pcm."""
         found = []
         expected = self.data_end
-        if expected is None or captured_at - expected > _GAP_SEC:
+        if expected is None or captured_at - expected > GAP_SEC:
             found += self.flush()
             self._buffer_time = captured_at
         self._buffer = np.concatenate([self._buffer, pcm])

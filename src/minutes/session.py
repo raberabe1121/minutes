@@ -28,7 +28,7 @@ class Session:
     def feed(self, channel: str, pcm, captured_at: float) -> None:
         if self.state != "running":
             return
-        self._store.append_audio(channel, pcm)
+        self._store.append_audio(channel, pcm, captured_at)
         self._submit(self._segmenters[channel].feed(pcm, captured_at))
 
     def tick(self, now: float) -> None:

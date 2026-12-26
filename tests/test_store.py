@@ -93,17 +93,34 @@ def test_dropped_text_goes_to_jsonl_only(tmp_path):
 
 def test_audio_is_not_saved_by_default(tmp_path):
     store = Store(tmp_path, T0, False)
-    store.append_audio("self", np.ones(160, dtype=np.int16))
+    store.append_audio("self", np.ones(160, dtype=np.int16), T0)
     store.close()
-    assert not list(store.folder.glob("*.wav"))
+    assert {p.name for p in store.folder.iterdir()} == {"transcript.jsonl", "transcript.md"}
 
 
 def test_audio_is_saved_when_asked(tmp_path):
     store = Store(tmp_path, T0, True)
-    for _ in range(2):
-        store.append_audio("self", np.ones(160, dtype=np.int16))
-    store.append_audio("other", np.ones(80, dtype=np.int16))
+    for i in range(2):
+        store.append_audio("self", np.ones(160, dtype=np.int16), T0 + i * 0.01)
+    store.append_audio("other", np.ones(80, dtype=np.int16), T0)
     store.close()
     for name, frames in (("self.wav", 320), ("other.wav", 80)):
         with wave.open(str(store.folder / name)) as w:
             assert (w.getframerate(), w.getnchannels(), w.getnframes()) == (16000, 1, frames)
+
+
+def test_when_the_audio_was_captured_is_saved_with_it(tmp_path):
+    """The wav files have no silence for a pause or a source that stopped delivering."""
+    store = Store(tmp_path, T0, True)
+    second = np.ones(16000, dtype=np.int16)
+    store.append_audio("self", second, T0)
+    store.append_audio("self", second, T0 + 1.3)   # a hiccup: still the same stretch
+    store.append_audio("other", second, T0 + 5)
+    store.append_audio("self", second, T0 + 60)    # after a pause
+    rows = [json.loads(l) for l in (store.folder / "audio.jsonl").read_text("utf-8").splitlines()]
+    assert rows == [{"channel": "self", "offset": 0, "captured_at": T0},
+                    {"channel": "other", "offset": 0, "captured_at": T0 + 5},
+                    {"channel": "self", "offset": 32000, "captured_at": T0 + 60}]
+    store.close()
+    last = (store.folder / "audio.jsonl").read_text("utf-8").splitlines()[-1]
+    assert json.loads(last) == {"closed": True}    # absent after a crash or during the meeting
