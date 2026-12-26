@@ -1,5 +1,6 @@
 """The state of one meeting: idle, running, paused, draining. Use from the event loop only."""
 import time
+from pathlib import Path
 
 from minutes.store import Store
 from minutes.vad import Segmenter, SileroSpeechProb
@@ -50,13 +51,18 @@ class Session:
         if self.state == "paused":
             self._set("running")
 
-    async def end(self) -> None:
+    async def end(self) -> Path | None:
+        """Returns the folder of the meeting, or None if it was not closed here (see abort)."""
         if self.state not in ("running", "paused"):
-            return
+            return None
+        folder = self._store.folder
         self._flush()
         self._set("draining")
         await self._pipeline.drain()
+        if self._store is None:
+            return None
         self._close()
+        return folder
 
     def abort(self) -> None:
         """Close the files now; queued audio is not transcribed."""

@@ -99,6 +99,16 @@ async def meeting(audio):
     return results
 
 
+def refined(folder):
+    """Wait for the server to run `minutes refine`; the audio is deleted last."""
+    for _ in range(400):
+        if not (folder / "audio.jsonl").exists():
+            break
+        threading.Event().wait(0.5)
+    path = folder / "transcript.refined.md"
+    return path.read_text("utf-8") if path.is_file() else ""
+
+
 def main(folder, model_dir, audio, refine_model):
     set_up_network()
     capture = Capture()
@@ -108,7 +118,7 @@ def main(folder, model_dir, audio, refine_model):
     config = folder / "config.toml"
     config.write_text(f'model = "small"\nport = {PORT}\n'
                       f'model_dir = "{model_dir}"\nsave_dir = "{folder / "meetings"}"\n'
-                      f'save_audio = true\nrefine_model = "{refine_model}"\n')
+                      f'save_audio = true\nrefine_after_meeting = true\nrefine_model = "{refine_model}"\n')
     command = [sys.executable, "-m", "minutes"]
     report = {}
     with open(folder / "server.log", "w") as log:
@@ -116,17 +126,13 @@ def main(folder, model_dir, audio, refine_model):
         try:
             report["results"] = asyncio.run(meeting(audio))
             report["listening"] = listening()
+            [meeting_folder] = (folder / "meetings").iterdir()
+            report["refined"] = refined(meeting_folder)
+            report["audio_left"] = [p.name for p in meeting_folder.glob("*.wav")]
             threading.Event().wait(10)  # whatever is sent a while after the start
         finally:
             server.send_signal(signal.SIGINT)
             server.wait(30)
-    [meeting_folder] = (folder / "meetings").iterdir()
-    report["audio_saved"] = (meeting_folder / "self.wav").is_file()
-    refine = subprocess.run([*command, "refine", str(meeting_folder), "--config", str(config)],
-                            capture_output=True, text=True, timeout=200)
-    report["refine"] = refine.returncode
-    report["refined"] = (meeting_folder / "transcript.refined.md").read_text("utf-8")
-    report["audio_left"] = [p.name for p in meeting_folder.glob("*.wav")]
     bench = subprocess.run([*command, "bench", audio, "--config", str(config), "--model", "small",
                             "--device", "cpu"], capture_output=True, text=True, timeout=200)
     report["bench"] = bench.returncode

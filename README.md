@@ -86,6 +86,21 @@ Python が動くようになったら、業務の音声を流す前に確かめ�
    .venv\Scripts\python -m minutes refine $env:USERPROFILE\minutes-data\20261201-100000 --config minutes.toml
    ```
 
+### 「終了」のあとに自動で清書する
+
+設定に次の 2 行を書くと、「終了」を押して残りの文字起こしが済んだあと、自動で清書を始めます(既定は手動)。
+
+```toml
+save_audio = true
+refine_after_meeting = true
+```
+
+- 進み具合と結果は画面に出ます。画面を閉じても清書は続きますが、**サーバーは終わるまで動かしておいてください**。途中で止めると清書はできず、音声は残ります。そのときは上の `minutes refine` で実行します
+- 清書中に次の会議を始めると、会議中の文字起こしを遅らせないように清書を止め、その会議のあとに初めからやり直します。会議が続くと、清書は最後の会議のあとになります
+- 清書のモデルがないと、起動時にエラーになります
+
+### 清書の結果と音声
+
 - 同じフォルダに `transcript.refined.md` と `transcript.refined.jsonl` を作ります。形は会議中のものと同じです。元の `transcript.md` と `transcript.jsonl` は変えません
 - 用語の辞書、文を捨てる規則、相づちの省略、段落のまとめ方は、会議中と同じ設定を使います。捨てた文は `transcript.refined.jsonl` に `"dropped"` 付きで残ります
 - **成功すると、保存した音声(`self.wav`、`other.wav`、`audio.jsonl`)を消します。** 残すには `delete_audio_after_refine = false` にします
@@ -172,6 +187,7 @@ source_self = "server"
 | `model_path` | なし | 使うモデルのフォルダを直接指定する |
 | `save_dir` | `~/minutes-data` | 記録の保存先 |
 | `save_audio` | `false` | 音声も保存する。会議後の清書に要る |
+| `refine_after_meeting` | `false` | 「終了」のあとに自動で清書する。`save_audio = true` が要る |
 | `refine_model` | `"large-v3-turbo"` | 会議後の清書に使うモデル |
 | `delete_audio_after_refine` | `true` | 清書が成功したら、保存した音声を消す |
 | `source_self` | `"browser"` | `browser` / `server` / `off` |
@@ -269,7 +285,7 @@ uv pip install -r requirements-dev.txt
 
 | 環境 | 状況 |
 |---|---|
-| WSL2 + GPU(Ubuntu 26.04) | 自動テストは成功(2026-12-26、257 件、Windows 専用の 1 件はスキップ)。ネットワークを切って起動し、合成音声を文字にして保存できた。通常の状態で合成音声を流して監視した約 100 秒間、サーバーの外向きの接続はなかった。会議後の清書は、合成音声の 30 分の記録で CPU だけで成功(2026-12-26)。Chrome での手動確認は未完了 |
+| WSL2 + GPU(Ubuntu 26.04) | 自動テストは成功(2026-12-26、271 件、Windows 専用の 1 件はスキップ)。ネットワークを切って起動し、合成音声を文字にして保存できた。通常の状態で合成音声を流して監視した約 100 秒間、サーバーの外向きの接続はなかった。会議後の清書は、合成音声の 30 分の記録で CPU だけで成功(2026-12-26)。Chrome での手動確認は未完了 |
 | Windows 11 の Python(自宅 PC) | 未確認(Smart App Control にブロックされ、起動できなかった) |
 | Windows 11 の業務用ノート | 未確認 |
 | Rocky Linux 9 | 未確認 |
